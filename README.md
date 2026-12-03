@@ -91,6 +91,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\refresh.ps1
 - Передайте свой адрес в параметр `-RepoUrl` у `tools/refresh.ps1`: без этого автообновление тянет базу из этого репозитория.
 - Новые базы — в `tools/rebuild.ps1` (функция `LoadUrls` и блок разбора README) и в «Источники».
 - Своё имя в `LICENSE` и разделе «Авторство».
+- Карточки Marketplace — в отдельном служебном репозитории: поиск GitHub не показывает форки, поэтому в Marketplace попадает только он, а ссылки на файлы ведут сюда.
 
 ## Проблемы
 
