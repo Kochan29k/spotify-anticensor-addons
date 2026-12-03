@@ -22,6 +22,8 @@ $spicetifyDir = Join-Path $env:LOCALAPPDATA 'spicetify'
 $spicetify = Join-Path $spicetifyDir 'spicetify.exe'
 $ini = Join-Path $env:APPDATA 'spicetify\config-xpui.ini'
 
+trap { Write-Host ("!! " + $_.Exception.Message) -ForegroundColor Red; if (-not $NoPause) { Read-Host 'Enter — закрыть' }; exit 1 }
+
 function Say($t) { Write-Host "== $t" -ForegroundColor Cyan }
 function Warn($t) { Write-Host "!! $t" -ForegroundColor Yellow }
 function Die($t) { Write-Host "!! $t" -ForegroundColor Red; if (-not $NoPause) { Read-Host 'Enter — закрыть' }; exit 1 }
@@ -128,10 +130,7 @@ $env:Path = "$spicetifyDir;$env:Path"
 # --- конфиг Spicetify ---
 New-Item -ItemType Directory -Force (Split-Path -Parent $ini) | Out-Null
 if (-not (Test-Path $ini)) {
-  try { & $spicetify init } catch {}
-  if (-not (Test-Path $ini)) {
-    [IO.File]::WriteAllLines($ini, @('[Setting]', ''), [Text.UTF8Encoding]::new($false))
-  }
+  [IO.File]::WriteAllLines($ini, @('[Setting]', ''), [Text.UTF8Encoding]::new($false))
 }
 if (Test-Path $ini) { Copy-Item $ini "$ini.bak-installer" -Force }
 
@@ -191,7 +190,7 @@ if (-not $NoApply) {
 Get-Process Spotify -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Seconds 2
 
-# --- база обновляется сама: чистим старый кэш, чтобы стартовать со свежим ---
+# --- база обновляется сама при запуске, ручных действий не нужно ---
 Say 'Готово.'
 Write-Host ''
 Write-Host 'Дальше: база замен обновляется сама при запуске Spotify, вручную ничего делать не нужно.'
