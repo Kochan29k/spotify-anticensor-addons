@@ -93,3 +93,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\refresh.ps1
 - Ползунок не появляется: в текущем клиенте мог смениться `[data-testid="volume-bar"]`, правьте селектор в `extensions/AntiCensorVolume.js`.
 - Звук не вернулся: нажмите штатный динамик или кнопку слева от второго ползунка; состояние восстановится на следующем треке в любом случае.
 - «Spicetify не видит Spotify»: если стоит версия из Microsoft Store, удалите её и поставьте с spotify.com.
+
+Не помогло — напишите в [Telegram](https://t.me/Kochan29k) или в [issues](https://github.com/Kochan29k/spotify-anticensor-addons/issues) с версией Spotify и текстом ошибки.
