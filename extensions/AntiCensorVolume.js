@@ -5,6 +5,8 @@
   "use strict";
 
   // сигнал AntiCensor: громкостью управляет этот аддон, обнулять её не нужно
+  // один экземпляр: Marketplace и ручная установка могут загрузить файл дважды
+  if (window.__AC_VOL) return;
   window.__AC_VOL = 1;
 
   const SEL = "audio[src*=\"raw.githubusercontent\"]";

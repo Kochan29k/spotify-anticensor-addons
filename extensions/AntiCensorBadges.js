@@ -5,6 +5,10 @@
 (function () {
   "use strict";
 
+  // один экземпляр: Marketplace и ручная установка могут загрузить файл дважды
+  if (window.__AC_BADGES) return;
+  window.__AC_BADGES = 1;
+
   const BADGE = "ac-cens-badge";
   const FAKE = "ac-cens-fake";
   const TITLE = ".main-trackList-rowMainContentTitle";

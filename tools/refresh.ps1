@@ -43,6 +43,7 @@ $js = Rep $js 'D=1440*60*1e3;' ('D=1440*60*1e3;' + $index)
 $helper = @'
 var MT=new Map();for(const r of MI){const t=r.t;if(!MT.has(t))MT.set(t,[]);MT.get(t).push(r)}function NR(s){return (s||"").toLowerCase().replace(/\([^)]*\)|\[[^\]]*\]/g," ").replace(/\s+-\s+.*$/," ").replace(/[^\p{L}\p{Nd}]+/gu," ").replace(/\s+/g," ").trim()}function LA(it){if(!it)return null;const t=NR(it.name);if(!t)return null;const c=MT.get(t);if(!c)return null;const ar=(it.artists||[]).map(a=>NR(a&&a.name)).filter(Boolean);for(const r of c){if(!ar.length)return r.u;if(r.a.some(x=>ar.some(y=>y===x||y.includes(x)||x.includes(y))))return r.u}return null}function FI(){return LA(Spicetify.Player.data&&Spicetify.Player.data.item)}function FN(it){return LA(it)}
 '@
+$js = Rep $js '"use strict";(()=>{' '"use strict";(()=>{if(window.__AC_CORE)return;window.__AC_CORE=1;'
 $js = Rep $js 'var s=null,m=null;' ('var s=null,m=null;' + $helper)
 
 # автообновление базы: раз в час тихо проверяет манифест и подтягивает свежий индекс,
