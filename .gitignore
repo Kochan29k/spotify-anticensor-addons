@@ -1,0 +1,7 @@
+# Spicetify
+config-xpui.ini
+Themes/
+
+# сборка
+*.log
+.tmp/
