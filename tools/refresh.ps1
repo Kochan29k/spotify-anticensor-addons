@@ -61,6 +61,125 @@ $js = Rep $js 'let i=M(n,e),o=prompt(' 'let i=M(n,e)||FI(),o=prompt('
 $js = Rep $js 'u=Spicetify.Player.getVolume(),Spicetify.Player.setVolume(0),' 'u=Spicetify.Player.getVolume(),'
 $js = Rep $js 'J(),Spicetify.Player.setVolume(u))}' 'J())}'
 
+# --- жизненный цикл замены: mute, поколения, пустая ветка --------------------
+# Аддоны и защита от дублей
+$js = Rep $js '"use strict";(()=>{if(window.__AC_CORE)return;' '"use strict";(()=>{if(window.__AC_CORE)return;window.__AC_UI=1;'
+
+# состояние сессии и помощники
+$life = @'
+
+var GEN=0,SES=null,ST=0,LMUT=Date.now(),USER_MUTED=false,OBS=false,FIXM=false;
+try{USER_MUTED=OBS=!!Spicetify.Player.getMute()}catch(e){}
+function isMuted(){try{return !!Spicetify.Player.getMute()}catch(e){return false}}
+function desired(){return SES?true:null}
+function mut(on,n){
+  try{
+    if(isMuted()===on)return;
+    var b=document.querySelector('[data-testid="volume-bar-toggle-mute-button"]');
+    if(b){LMUT=Date.now(),b.click()}
+    else if(Spicetify.Player.setMute){Spicetify.Player.setMute(on)}
+    else if(!on&&u>0){Spicetify.Player.setVolume(u)}
+  }catch(e){}
+  if(n>0)setTimeout(function(){
+    var d0=desired();d0===null&&(d0=on);
+    if(isMuted()!==d0)mut(d0,n-1);
+  },160);
+}
+function release(){
+  GEN++,ST&&(clearTimeout(ST),ST=0),c&&c();
+  document.querySelectorAll("audio[data-ac-replacement]").forEach(function(a){
+    try{a.pause(),a.src="",a.remove()}catch(e){}
+  });
+  r=null,d=false;
+  var s0=SES;SES=null,J();
+  if(s0&&!s0.wasMuted){
+    mut(false,2);
+    if(s0.base>0&&Math.abs(Spicetify.Player.getVolume()-s0.base)>.01){
+      try{Spicetify.Player.setVolume(s0.base)}catch(e){}
+    }
+  }
+  USER_MUTED=s0?s0.wasMuted:isMuted(),OBS=USER_MUTED;
+}
+document.addEventListener("input",function(e){
+  var t=e.target;
+  if(!t||!t.matches||!t.matches('[data-testid="volume-bar"] input[type="range"]'))return;
+  var v0=parseFloat(t.value);
+  if(!(v0>0))return;
+  u=v0,localStorage.setItem("ac_vol_base",String(v0));
+  SES&&(SES.base=v0,r&&(r.volume=v0));
+  if(USER_MUTED){
+    USER_MUTED=false,OBS=false;
+    SES&&(SES.wasMuted=false,SES.manual=false,r&&(r.muted=false));
+    LMUT=Date.now();try{Spicetify.Player.setMute(false)}catch(e){}
+  }
+},true);
+document.addEventListener("click",function(e){
+  var b=e.target&&e.target.closest&&e.target.closest('[data-testid="volume-bar-toggle-mute-button"]');
+  if(!b)return;
+  if(Date.now()-LMUT<400)return;
+  var on=!USER_MUTED;
+  USER_MUTED=on,OBS=true;
+  if(SES){SES.manual=true,SES.wasMuted=on;if(r)r.muted=on}
+  setTimeout(function(){SES&&mut(true,3)},150);
+},true);
+setInterval(function(){
+  var m=isMuted();
+  if(m!==OBS){
+    if(Date.now()-LMUT<900){OBS=m;return}
+    OBS=m,USER_MUTED=m;
+    if(SES){SES.manual=false,SES.wasMuted=m;if(r)r.muted=m}
+  }
+  if(SES&&(!S||!S.isConnected)&&document.querySelector('[data-testid="volume-bar"]'))_r(3);
+  if(!SES||SES.manual)return;
+  isMuted()||mut(true,1);
+},500);
+window.__AC_M=function(){return{m:isMuted(),u:USER_MUTED,o:OBS,lm:Date.now()-LMUT,fix:FIXM,ses:!!SES,man:SES?SES.manual:null,was:SES?SES.wasMuted:null,rv:r?r.muted:null,sld:!!S}};
+'@
+$js = Rep $js 'var s=null,m=null;' ('var s=null,m=null;' + $life)
+
+# g() теперь полный release
+$js = Rep $js 'function g(){r&&(r.pause(),r.src="",r.remove(),r=null,d=!1,c=null,J())}' 'function g(){release()}'
+$js = Rep $js 'var d=!1,c=null,r=null,u=1;' 'var d=!1,c=null,r=null,u=parseFloat(localStorage.getItem("ac_vol_base")||"")||.5;'
+$js = Rep $js 'document.querySelector(''.volume-bar[data-testid="volume-bar"]'')' 'document.querySelector(''[data-testid="volume-bar"]'')'
+$js = Rep $js 'function _(){let e=document.querySelector(''[data-testid="volume-bar"]'');if(!e)return;let t=e.querySelector(":scope > *:not(button)");if(!t)return;' 'function _(){let e=document.querySelector(''[data-testid="volume-bar"]'');if(!e)return false;let t=e.querySelector(":scope > *:not(button)");if(!t)return false;'
+$js = Rep $js 'e.appendChild(o),S=o}' 'e.appendChild(o),S=o;return true}function _r(n){if(!SES)return;if(_())return;n>0&&setTimeout(function(){SES&&_r(n-1)},300)}'
+
+# новая сессия трека, база громкости не берётся из getVolume() при mute
+$js = Rep $js 'function x(e){g(),u=Spicetify.Player.getVolume(),_(),' 'function x(e){var g0;g(),g0=GEN,SES={wasMuted:USER_MUTED,manual:!1,base:(Spicetify.Player.getVolume()>0?Spicetify.Player.getVolume():u)},SES.base>0||(SES.base=.5),u=SES.base,_r(8),'
+
+# переиспользовать предзагруз только если он ещё в документе
+$js = Rep $js 's&&m===e?(r=s,s=null,m=null)' 's&&m===e&&s.isConnected?(r=s,s=null,m=null)'
+
+# пометить замену и заглушить оригинал до play()
+$js = Rep $js 'r.src=e,r.style.display="none",document.body.appendChild(r)' 'r.src=e,r.style.display="none",r.setAttribute("data-ac-replacement","1"),document.body.appendChild(r)'
+$js = Rep $js 'r.volume=u,d=!0;' 'r.volume=u,r.muted=SES?SES.wasMuted:isMuted(),d=!0,LMUT=Date.now(),mut(!0,3);'
+
+# поздний canplay старого поколения не играет; пауза пользователя не перебивается
+$js = Rep $js 'let t=()=>{r&&(r.currentTime=' 'let t=()=>{if(g0!==GEN||!r)return;r.currentTime='
+$js = Rep $js 'Spicetify.Player.isPlaying()||Spicetify.Player.play(),r.play()' 'Spicetify.Player.isPlaying()&&r.play()'
+$js = Rep $js 'play() failed:",a)))};r.readyState' 'play() failed:",a))};r.readyState'
+
+# интервал и onplaypause уважают поколение
+$js = Rep $js 'if(!r||!d){clearInterval(n);return}' 'if(!r||!d||g0!==GEN){clearInterval(n);return}'
+$js = Rep $js 'let o=()=>{r&&(' 'let o=()=>{if(g0!==GEN)return;r&&('
+
+# c() только снимает слушатели, уборкой занимается g()
+$js = Rep $js 'c=()=>{d=!1,clearInterval(n),r?.removeEventListener("ended",i),Spicetify.Player.removeEventListener("onplaypause",o),g(),c=null}' 'c=()=>{d=!1,clearInterval(n),r?.removeEventListener("ended",i),Spicetify.Player.removeEventListener("onplaypause",o),c=null}'
+
+# смена трека: убрать прошлое синхронно, сбросить предзагруз, отменяемый таймер, else release
+$js = Rep $js 'function V(e){return function(){c?.(),setTimeout(()=>{let n=v();if(!n)return;let i=E(n,e)||(w().has(n)?null:FI());if(i)try{x(i),Spicetify.showNotification(l.replaced)}catch(o){console.error("[AntiCensor] replaceAudio error:",o)}H(e)},300)}}' 'function V(e){return function(){g(),ST&&(clearTimeout(ST),ST=0),s&&(s.src="",s.remove(),s=null),m=null;var g0=GEN;ST=setTimeout(function(){if(g0!==GEN)return;let n=v();if(!n)return;let i=E(n,e)||(w().has(n)?null:FI());if(i)try{x(i),Spicetify.showNotification(l.replaced)}catch(o){console.error("[AntiCensor] replaceAudio error:",o)}else g();H(e)},300)}}'
+
+# предзагруз помечаем отдельно
+$js = Rep $js 's.style.display="none",document.body.appendChild(s)' 's.style.display="none",s.setAttribute("data-ac-preload","1"),document.body.appendChild(s)'
+
+# если старый аддон успел загрузиться раньше — снять его шкалу и висящий mute
+$js = Rep $js 'let t=V(e);Spicetify.Player.addEventListener("songchange",t),t(),B(e)' 'document.getElementById("ac-vol")&&(document.getElementById("ac-vol").remove(),mut(false,3));var st0=0,si=setInterval(function(){if(st0++>22){clearInterval(si);return}var v1=Spicetify.Player.getVolume();if(!isMuted()&&v1>0)u=v1;if(!FIXM&&st0>=2){FIXM=true;if(isMuted()&&!(v1>0)){LMUT=Date.now();try{Spicetify.Player.setMute(false)}catch(e){}}USER_MUTED=false,OBS=isMuted(),SES&&(SES.wasMuted=false,r&&(r.muted=false))}},1200);let t=V(e);Spicetify.Player.addEventListener("songchange",t),t(),B(e)'
+
+# контроль сборки
+foreach ($need in 'function release(){', 'data-ac-replacement', 'else g();H(e)', 'window.__AC_UI=1', 'st0>=2', 'r.volume=v0', 'FIXM') {
+  if (-not $js.Contains($need)) { throw "patch missing: $need" }
+}
+
 [IO.File]::WriteAllText($ext, $js, [Text.UTF8Encoding]::new($false))
 
 if ($NoInstall) { "done: $($rows.Count) entries (no install)"; return }

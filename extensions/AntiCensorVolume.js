@@ -150,6 +150,7 @@
   }
 
   function show(audio) {
+    if (window.__AC_UI) { if (box) { box.remove(); box = null; } return; }
     restoreTimers.forEach(clearTimeout);
     restoreTimers = [];
     if (!ensure()) return;
@@ -179,6 +180,7 @@
     if (box) box.style.display = "none";
     if (!had) return;
     const restore = () => {
+      if (window.__AC_UI) return;
       if (current) return;
       setMute(wasMuted);
       // при wasMuted громкость не трогаем: getVolume() под mute врёт нулём и setVolume снимает mute
@@ -191,6 +193,7 @@
   }
 
   function sync() {
+    if (window.__AC_UI) { if (box) { box.remove(); box = null; } return; }
     const all = [...document.querySelectorAll(SEL)].filter((a) => a.isConnected);
     const audio = all.filter((a) => a !== stale).pop();
     if (audio) {
