@@ -81,16 +81,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\refresh.ps1
 - Разметка Spotify меняется. Если значки или ползунок пропали, скорее всего поменялись селекторы — см. `extensions/*.js`.
 - AntiCensor без этих аддонов ничего не глушит: mute и громкость живут в `AntiCensorVolume.js`.
 
-## Ссылки, которые надо добавить
+## Если форкаете
 
-Перед публикацией подставьте своё:
-
-- URL репозитория в бейджи и `git clone` (сейчас `kiril/spotify-anticensor-addons`).
-- Ссылку на апстрим в первом абзаце (сейчас `vvertax/AntiCensor`) и на родственный проект в «Источниках».
-- Свой `-RepoUrl` по умолчанию в `tools/refresh.ps1` и `tools/install.ps1`, если репозиторий форкнут: иначе обновления базы будут тянуться отсюда.
-- Issues: https://github.com/Kochan29k/spotify-anticensor-addons/issues
-- Ссылку на донат или профиль, если нужно.
-- При появлении новых баз — их URL в `tools/rebuild.ps1` (функции `LoadUrls` и блок чтения README) и в раздел «Источники».
+- Замените `Kochan29k/spotify-anticensor-addons` в `install.bat`, `tools/install.ps1` и в `git clone` из [INSTALL.md](INSTALL.md).
+- Передайте свой адрес в параметр `-RepoUrl` у `tools/refresh.ps1`: без этого автообновление тянет базу из этого репозитория.
+- Новые базы — в `tools/rebuild.ps1` (функция `LoadUrls` и блок разбора README) и в «Источники».
+- Своё имя в `LICENSE` и разделе «Авторство».
 
 ## Проблемы
 
