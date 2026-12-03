@@ -4,6 +4,9 @@
 (function () {
   "use strict";
 
+  // сигнал AntiCensor: громкостью управляет этот аддон, обнулять её не нужно
+  window.__AC_VOL = 1;
+
   const SEL = "audio[src*=\"raw.githubusercontent\"]";
   let box = null;
   let range = null;

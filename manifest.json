@@ -1,0 +1,32 @@
+[
+  {
+    "name": "AntiCensor — замена цензуры",
+    "description": "Заменяет зацензуренные треки нецензурированной версией из открытых баз сообществ. Ставьте вместе с AntiCensor Volume, иначе замена играет поверх оригинала.",
+    "preview": "docs/preview-work.png",
+    "main": "extensions/AntiCensor.js",
+    "readme": "docs/readme-anticensor.md",
+    "authors": [
+      { "name": "Kochan29k", "url": "https://github.com/Kochan29k" },
+      { "name": "vvertax", "url": "https://github.com/vvertax" }
+    ],
+    "tags": ["spotify", "explicit", "censor", "anticensor"]
+  },
+  {
+    "name": "AntiCensor Badges — обводка Explicit",
+    "description": "Красная обводка штатной иконки Explicit у треков, для которых есть замена. Нужен установленный AntiCensor.",
+    "preview": "docs/preview-badge.png",
+    "main": "extensions/AntiCensorBadges.js",
+    "readme": "docs/readme-badges.md",
+    "authors": [{ "name": "Kochan29k", "url": "https://github.com/Kochan29k" }],
+    "tags": ["spotify", "explicit", "badges"]
+  },
+  {
+    "name": "AntiCensor Volume — громкость подмены",
+    "description": "Второй ползунок громкости для заменённого аудио: оригинал уходит в mute, громкость не теряется. Нужен установленный AntiCensor.",
+    "preview": "docs/preview-volume.png",
+    "main": "extensions/AntiCensorVolume.js",
+    "readme": "docs/readme-volume.md",
+    "authors": [{ "name": "Kochan29k", "url": "https://github.com/Kochan29k" }],
+    "tags": ["spotify", "volume", "audio"]
+  }
+]

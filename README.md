@@ -55,6 +55,10 @@ Windows, Spicetify, Spotify 1.2.x.
 
 Ручной путь и откат — в [INSTALL.md](INSTALL.md).
 
+### Через Marketplace
+
+Расширение есть в [Spicetify Marketplace](https://github.com/spicetify/marketplace): вкладка Extensions → поиск «AntiCensor» → установить **AntiCensor** и **AntiCensor Volume**, значки — по желанию. Marketplace раскладывает файлы сам, полный установщик для этого не нужен.
+
 ## Обновление базы
 
 База обновляется сама: расширение раз в час тихо проверяет [манифест версии](data/index.json) у репозитория и подтягивает свежий индекс. Кэш лежит в `localStorage`, так что без интернета запускается последняя скачанная версия. Обновления из форка — через параметр `-RepoUrl` в `tools/refresh.ps1`.
