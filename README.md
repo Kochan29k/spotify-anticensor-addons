@@ -15,8 +15,10 @@ Windows, Spicetify, Spotify 1.2.x.
 | `extensions/AntiCensor.js` | AntiCensor с встроенным объединённым индексом (1067 записей) и резервным поиском по названию и исполнителю |
 | `extensions/AntiCensorBadges.js` | Красная обводка штатной иконки Explicit, если у трека есть замена. Иконка не клонируется |
 | `extensions/AntiCensorVolume.js` | Второй ползунок под основным: управляет громкостью подмены, оригинал глушится |
-| `tools/rebuild.ps1` | Сборка индекса из баз-источников в `data/merged.json` |
+| `tools/rebuild.ps1` | Сборка индекса из баз-источников в `data/merged.json` и `data/index.json` |
 | `tools/refresh.ps1` | Пересборка индекса, патч AntiCensor, установка в Spicetify |
+| `tools/install.ps1` | Установщик: Spotify, Spicetify, расширения, конфиг |
+| `install.bat` | Обёртка установщика для запуска в один клик |
 
 Три расширения независимы. Пересборка базы обновляет только `AntiCensor.js`.
 
@@ -39,31 +41,31 @@ Windows, Spicetify, Spotify 1.2.x.
 
 ## Установка
 
-Кратко (подробно — в [INSTALL.md](INSTALL.md)):
+Скачайте **[install.bat](https://github.com/Kochan29k/spotify-anticensor-addons/raw/main/install.bat)** и запустите двойным щелчком. Подтвердите запрос прав администратора.
+
+Батник сам:
+
+1. поставит обычный Spotify (версию из Microsoft Store заменит на десктопную — Spicetify с Store-версией не работает);
+2. поставит Spicetify;
+3. скачает репозиторий в `%LOCALAPPDATA%\AntiCensorAddons`;
+4. соберёт свежий индекс и разложит три расширения;
+5. пропишет `extensions` в конфиг и выполнит `spicetify apply`.
+
+Нужны Windows 10/11 x64, интернет и ~400 МБ на диске. Уже установленный Spotify не переставляется, если это не Store-версия.
+
+Ручной путь и откат — в [INSTALL.md](INSTALL.md).
+
+## Обновление базы
+
+База обновляется сама: расширение раз в час тихо проверяет [манифест версии](data/index.json) у репозитория и подтягивает свежий индекс. Кэш лежит в `localStorage`, так что без интернета запускается последняя скачанная версия. Обновления из форка — через параметр `-RepoUrl` в `tools/refresh.ps1`.
+
+Пересобрать вручную:
 
 ```powershell
-git clone https://github.com/Kochan29k/spotify-anticensor-addons
-cd spotify-anticensor-addons
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\refresh.ps1
 ```
 
-Скрипт соберёт индекс, пропатчит AntiCensor, положит все три расширения в `%LOCALAPPDATA%\spicetify\Extensions` и выполнит `spicetify apply`.
-
-Дальше в `%APPDATA%\spicetify\config-xpui.ini` в `extensions` должны быть все три файла:
-
-```ini
-extensions = AntiCensor.js|AntiCensorBadges.js|AntiCensorVolume.js
-```
-
-и перезапустить Spotify.
-
-## Обновление баз
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\refresh.ps1
-```
-
-`data/merged.json` — снимок индекса на момент сборки, его можно править вручную. `refresh.ps1` перезаписывает его результатом `rebuild.ps1`.
+`data/merged.json` — снимок индекса на момент сборки, его можно править вручную.
 
 ## Как это работает
 
@@ -85,6 +87,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\refresh.ps1
 
 - URL репозитория в бейджи и `git clone` (сейчас `kiril/spotify-anticensor-addons`).
 - Ссылку на апстрим в первом абзаце (сейчас `vvertax/AntiCensor`) и на родственный проект в «Источниках».
+- Свой `-RepoUrl` по умолчанию в `tools/refresh.ps1` и `tools/install.ps1`, если репозиторий форкнут: иначе обновления базы будут тянуться отсюда.
 - Issues: https://github.com/Kochan29k/spotify-anticensor-addons/issues
 - Ссылку на донат или профиль, если нужно.
 - При появлении новых баз — их URL в `tools/rebuild.ps1` (функции `LoadUrls` и блок чтения README) и в раздел «Источники».

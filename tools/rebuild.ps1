@@ -79,3 +79,12 @@ foreach ($id in $meta.Keys) {
 
 $out | ConvertTo-Json -Depth 4 -Compress | Set-Content -LiteralPath $outFile -Encoding UTF8
 "written: $outFile"
+
+# манифест версии: по нему клиенты сами подтягивают свежий индекс
+$ver = (Get-Date).ToUniversalTime().ToString('yyyyMMddHHmmss') + '-' + $out.Count
+[pscustomobject]@{
+  v = $ver
+  n = $out.Count
+  built = (Get-Date).ToUniversalTime().ToString('o')
+} | ConvertTo-Json -Compress | Set-Content -LiteralPath (Join-Path $root 'data\index.json') -Encoding UTF8
+"version: $ver"
