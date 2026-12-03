@@ -176,7 +176,7 @@ Say "Файлы: $dst"
 
 # --- бэкап, сборка индекса, установка расширений ---
 Say 'Готовлю Spicetify…'
-try { & $spicetify backup apply } catch { try { & $spicetify apply } catch { Warn 'spicetify apply не прошёл — проверю ещё раз после установки' } }
+try { & $spicetify --bypass-admin backup apply } catch { try { & $spicetify --bypass-admin apply } catch { Warn 'spicetify apply не прошёл — проверю ещё раз после установки' } }
 
 Say 'Собираю свежий индекс и ставлю расширения (пара минут)…'
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dst 'tools\refresh.ps1') -RepoUrl $raw
@@ -184,7 +184,7 @@ if ($LASTEXITCODE -ne 0) { Die 'Сборка/установка расширен
 
 if (-not $NoApply) {
   Say 'Применяю патчи Spicetify…'
-  & $spicetify apply
+  & $spicetify --bypass-admin apply
   if ($LASTEXITCODE -ne 0) { Die 'spicetify apply завершился с ошибкой.' }
 }
 
@@ -195,7 +195,7 @@ Start-Sleep -Seconds 2
 Say 'Готово.'
 Write-Host ''
 Write-Host 'Дальше: база замен обновляется сама при запуске Spotify, вручную ничего делать не нужно.'
-Write-Host 'Обновить вручную: tools\refresh.ps1 в папке "', "$dst", '".'
+Write-Host "Обновить вручную: tools\refresh.ps1 в папке $dst."
 Write-Host 'Значки и ползунок появятся в плейлистах после перезапуска клиента.'
 
 if (-not $NoLaunch) {

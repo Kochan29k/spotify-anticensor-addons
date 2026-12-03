@@ -7,7 +7,7 @@ set "PS1=%TEMP%\ac-install.ps1"
 echo Скачиваю установщик...
 powershell -NoProfile -ExecutionPolicy Bypass -Command "try { Invoke-WebRequest -UseBasicParsing '%URL%' -OutFile '%PS1%'; Unblock-File '%PS1%' } catch { Write-Host ('Не удалось скачать: ' + $_.Exception.Message) -ForegroundColor Red; exit 1 }"
 if not exist "%PS1%" goto fail
-powershell -NoProfile -ExecutionPolicy Bypass -File "%PS1%"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%PS1%" %*
 exit /b %ERRORLEVEL%
 :fail
 echo.
