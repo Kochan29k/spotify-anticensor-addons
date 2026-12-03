@@ -4,6 +4,8 @@
 
 Windows, Spicetify, Spotify 1.2.x.
 
+[![Spicetify](https://img.shields.io/badge/Spicetify-extension-1ed760)](https://spicetify.app) [![Windows](https://img.shields.io/badge/platform-Windows-0078d4)](#установка)
+
 ![скриншот](docs/preview-badge.png)
 
 ## Что внутри
@@ -32,7 +34,7 @@ Windows, Spicetify, Spotify 1.2.x.
 Кратко (подробно — в [INSTALL.md](INSTALL.md)):
 
 ```powershell
-git clone https://github.com/kiril/spotify-anticensor-addons
+git clone https://github.com/Kochan29k/spotify-anticensor-addons
 cd spotify-anticensor-addons
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\refresh.ps1
 ```
@@ -74,9 +76,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\refresh.ps1
 Перед публикацией подставьте своё:
 
 - URL репозитория в бейджи и `git clone` (сейчас `kiril/spotify-anticensor-addons`).
-- Ссылку на issues этого репозитория в разделе «Проблемы».
+- Issues: https://github.com/Kochan29k/spotify-anticensor-addons/issues
 - Ссылку на донат или профиль, если нужно.
 - При появлении новых баз — их URL в `tools/rebuild.ps1` (функции `LoadUrls` и блок чтения README) и в раздел «Источники».
+
+## Проблемы
+
+Пишите в [issues](https://github.com/Kochan29k/spotify-anticensor-addons/issues): версия Spotify, шаги воспроизведения и текст ошибок из консоли.
 
 ## Источники
 
