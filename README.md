@@ -1,12 +1,12 @@
 # AntiCensor Add-ons для Spotify
 
-Набор к [AntiCensor](https://github.com/vvertax/AntiCensor) для Spicetify: замена цензурированных треков нецензурированными версиями из сообществ-баз, красная обводка штатной иконки Explicit у треков с заменой и второй ползунок громкости для подменного аудио.
+Форк [vvertax/AntiCensor](https://github.com/vvertax/AntiCensor) (апстрим заархивирован) для Spicetify: замена цензурированных треков нецензурированными версиями из сообществ-баз, красная обводка штатной иконки Explicit у треков с заменой и второй ползунок громкости для подменного аудио.
 
 Windows, Spicetify, Spotify 1.2.x.
 
 [![Spicetify](https://img.shields.io/badge/Spicetify-extension-1ed760)](https://spicetify.app) [![Windows](https://img.shields.io/badge/platform-Windows-0078d4)](#установка)
 
-![скриншот](docs/preview-badge.png)
+![AntiCensor Add-ons](docs/hero.jpg)
 
 ## Что внутри
 
@@ -28,6 +28,14 @@ Windows, Spicetify, Spotify 1.2.x.
 - Второй ползунок появляется только на время подмены. Основной звук уходит в mute, громкость при этом не теряется.
 - Вернуть оригинал можно тремя способами: потянуть основной ползунок, нажать штатный динамик или кнопку-динамик слева от второго ползунка. Значение запоминается как новое и держится до конца трека.
 - На смене трека mute и громкость восстанавливаются даже если аудио удаляется с задержкой.
+
+## Скриншоты
+
+![обводка Explicit и второй ползунок](docs/preview-work.png)
+
+![обводка на иконке Explicit](docs/preview-badge.png)
+
+![второй ползунок](docs/preview-volume.png)
 
 ## Установка
 
@@ -76,6 +84,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\refresh.ps1
 Перед публикацией подставьте своё:
 
 - URL репозитория в бейджи и `git clone` (сейчас `kiril/spotify-anticensor-addons`).
+- Ссылку на апстрим в первом абзаце (сейчас `vvertax/AntiCensor`) и на родственный проект в «Источниках».
 - Issues: https://github.com/Kochan29k/spotify-anticensor-addons/issues
 - Ссылку на донат или профиль, если нужно.
 - При появлении новых баз — их URL в `tools/rebuild.ps1` (функции `LoadUrls` и блок чтения README) и в раздел «Источники».
@@ -86,7 +95,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\refresh.ps1
 
 ## Источники
 
-- [vvertax/AntiCensor](https://github.com/vvertax/AntiCensor) — базовое расширение и формат базы.
+- [vvertax/AntiCensor](https://github.com/vvertax/AntiCensor) — апстрим, форком которого является этот репозиторий: базовое расширение и формат базы.
+- [S4YN3X/F_ckCensor](https://github.com/S4YN3X/F_ckCensor) — родственный проект для Яндекс Музыки с той же идеей.
 - [fcensor-data/FkCensorData](https://github.com/fcensor-data/FkCensorData) и хранилища `FkCensorData_01…18` — база замен.
 - [Hazzz895/FckCensorData](https://github.com/Hazzz895/FckCensorData) — вторая база замен.
 - [Spicetify](https://spicetify.app) — платформа расширений.
