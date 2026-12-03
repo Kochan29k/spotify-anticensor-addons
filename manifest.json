@@ -23,7 +23,7 @@
   {
     "name": "AntiCensor Volume — громкость подмены",
     "description": "Второй ползунок громкости для заменённого аудио: оригинал уходит в mute, громкость не теряется. Нужен установленный AntiCensor.",
-    "preview": "docs/preview-volume.png",
+    "preview": "docs/preview-work.png",
     "main": "extensions/AntiCensorVolume.js",
     "readme": "docs/readme-volume.md",
     "authors": [{ "name": "Kochan29k", "url": "https://github.com/Kochan29k" }],
