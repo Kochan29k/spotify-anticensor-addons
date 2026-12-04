@@ -11,10 +11,10 @@
 
   const BADGE = "ac-cens-badge";
   const FAKE = "ac-cens-fake";
-  const TITLE = ".main-trackList-rowMainContentTitle";
-  const SUB = ".main-trackList-rowMainContentSubTitle";
-  const ARTIST = ".main-trackList-rowMainContentSubTitle a[href*=\"/artist/\"]";
-  const ROW = ".main-trackList-trackListRow";
+  const TITLE = ".main-trackList-rowMainContentTitle, [class*=\"legacy-list-row-title\"]";
+  const SUB = ".main-trackList-rowMainContentSubTitle, [class*=\"legacy-list-row-details\"]";
+  const ARTIST = ".main-trackList-rowMainContentSubTitle a[href*=\"/artist/\"], [class*=\"legacy-list-row-details\"] a[href*=\"/artist/\"]";
+  const ROW = ".main-trackList-trackListRow, [role=\"row\"]";
   const ICON = "span[data-encore-id=\"tagIcon\"]";
 
   let byName = null;
@@ -107,7 +107,8 @@
     s.id = "ac-badge-style";
     s.textContent = `
 ${ICON}.${BADGE}{outline:2px solid #e91429 !important;outline-offset:1px;border-radius:2px}
-.${FAKE}{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:14px;height:14px;padding:0 2px;border:1.5px solid #e91429;border-radius:2px;background:transparent !important;color:#e91429 !important;box-shadow:none !important;font-size:9px;font-weight:700;line-height:1;margin-inline-end:5px;vertical-align:middle;flex:none;cursor:default;user-select:none}
+.${FAKE}{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:14px;height:14px;padding:0 2px;border:1.5px solid #e91429;border-radius:2px;background:transparent !important;color:#e91429 !important;box-shadow:none !important;font-size:9px;font-weight:700;line-height:1;margin-inline-start:0;margin-inline-end:4px;vertical-align:middle;flex:none;cursor:default;user-select:none}
+.ac-cens-np{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;height:14px;padding:0 3px;border:1.5px solid #e91429;border-radius:2px;background:transparent !important;color:#e91429 !important;box-shadow:none !important;font-size:8px;font-weight:700;line-height:1;margin-inline-start:6px;vertical-align:middle;flex:none;cursor:default;user-select:none}
 `;
     document.head.appendChild(s);
   }
@@ -145,6 +146,16 @@ ${ICON}.${BADGE}{outline:2px solid #e91429 !important;outline-offset:1px;border-
 
     const title = (titleEl.textContent || "").trim();
     const artists = [...scope.querySelectorAll(ARTIST)].map((a) => norm(a.textContent)).filter(Boolean);
+    // Encore-строки (очередь, недавно прослушано): исполнитель часто текстом в details
+    if (!artists.length) {
+      const subEl = scope.querySelector(SUB);
+      const subText = ((subEl && subEl.textContent) || "").trim();
+      const tail = subText.includes("\u2022") ? subText.split("\u2022").pop() : subText;
+      for (const part of tail.split(",")) {
+        const v = norm(part);
+        if (v) artists.push(v);
+      }
+    }
     const link = row && row.querySelector("a[href*=\"/track/\"]");
     const key = (row && row.dataset.uri) || (link && link.getAttribute("href")) || title;
     const id = trackId(titleEl, key);
@@ -171,13 +182,46 @@ ${ICON}.${BADGE}{outline:2px solid #e91429 !important;outline-offset:1px;border-
     }
 
     for (const icon of icons) icon.classList.remove(BADGE);
-    const sub = scope.querySelector(SUB) || titleEl.closest(SUB) || titleEl.parentElement;
+    // «E» — в строке исполнителя, в тот же слот, где штатная Explicit
+    const sub = scope.querySelector(SUB) || titleEl.closest(SUB);
     if (!sub) return;
-    if (!fake) {
-      sub.prepend(makeFake(id));
-    } else if (fake.parentElement !== sub || sub.firstElementChild !== fake) {
-      sub.prepend(fake);
+    const al = sub.querySelector("a[href*=\"/artist/\"]");
+    const host = al ? al.parentElement : sub;
+    if (!host) return;
+    const placed = fake && fake.parentElement === host && host.firstElementChild === fake;
+    if (!placed) {
+      if (fake) fake.remove();
+      host.insertBefore(makeFake(id), host.firstChild);
     }
+  }
+
+  // «EXPLT» на странице играющего трека — только пока звучит замена
+  function markNowPlaying() {
+    const old = document.getElementById("ac-np-badge");
+    const active = window.__AC_M && window.__AC_M().ses;
+    const item = window.Spicetify && Spicetify.Player && Spicetify.Player.data && Spicetify.Player.data.item;
+    const root = document.querySelector(".main-nowPlayingView-container") || document.querySelector(".main-nowPlayingView");
+    const scope = root && root.querySelector(".main-trackInfo-name");
+    if (!active || !item || !scope) { if (old) old.remove(); return; }
+    const title = (item.name || "").trim();
+    if (!title) { if (old) old.remove(); return; }
+    const id = (item.uri || "").split(":")[2] || null;
+    const artists = (item.artists || []).map((a) => norm(a && a.name)).filter(Boolean);
+    if (!hasReplacement(id, title, artists)) { if (old) old.remove(); return; }
+
+    let titleEl = null;
+    for (const e of scope.querySelectorAll("span, h1, a, p, div[data-encore-id=\"text\"]")) {
+      if (e.children.length === 0 && (e.textContent || "").trim() === title) { titleEl = e; break; }
+    }
+    if (!titleEl) { if (old) old.remove(); return; }
+    if (old && old.parentElement === scope && old.previousElementSibling === titleEl) return;
+    if (old) old.remove();
+    const badge = document.createElement("span");
+    badge.id = "ac-np-badge";
+    badge.className = "ac-cens-np";
+    badge.textContent = "EXPLT";
+    badge.title = "\u0415\u0441\u0442\u044c \u0432\u0435\u0440\u0441\u0438\u044f \u0431\u0435\u0437 \u0446\u0435\u043d\u0437\u0443\u0440\u044b";
+    titleEl.insertAdjacentElement("afterend", badge);
   }
 
   function scan(root) {
@@ -189,6 +233,7 @@ ${ICON}.${BADGE}{outline:2px solid #e91429 !important;outline-offset:1px;border-
       const box = a.closest(ROW) || a.closest("[role=\"row\"]");
       if (!box || !box.querySelector(TITLE)) mark(a);
     }
+    markNowPlaying();
   }
 
   function schedule(nodes) {
@@ -223,8 +268,18 @@ ${ICON}.${BADGE}{outline:2px solid #e91429 !important;outline-offset:1px;border-
           continue;
         }
         for (const n of r.addedNodes) if (n.nodeType === 1) queue.push(n);
+        // React мог убрать наш значок при перерисовке — возвращаем его сразу, без мигания
+        let lostFake = false;
+        for (const n of r.removedNodes) {
+          if (n.nodeType !== 1) continue;
+          if ((n.classList && n.classList.contains(FAKE)) || (n.querySelector && n.querySelector("." + FAKE))) {
+            lostFake = true;
+            break;
+          }
+        }
+        if (lostFake && r.target && r.target.nodeType === 1) mark(r.target);
         // React мог убрать/пересоздать иконку — перепроверяем строку
-        if (r.removedNodes.length && r.target && r.target.nodeType === 1) queue.push(r.target);
+        else if (r.removedNodes.length && r.target && r.target.nodeType === 1) queue.push(r.target);
       }
       if (queue.length) schedule(queue);
     }).observe(document.body, {
@@ -237,6 +292,7 @@ ${ICON}.${BADGE}{outline:2px solid #e91429 !important;outline-offset:1px;border-
 
     setTimeout(() => scan(document), 1000);
     setTimeout(() => scan(document), 4000);
+    setInterval(markNowPlaying, 1500);
     // индекс и база подгружаются позже — пересканируем, когда появятся
     let tries = 0;
     const poll = setInterval(() => {

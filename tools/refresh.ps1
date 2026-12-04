@@ -17,6 +17,7 @@ $spicetify = "$env:LOCALAPPDATA\spicetify\spicetify.exe"
 $target = "$env:LOCALAPPDATA\spicetify\Extensions"
 
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'rebuild.ps1')
+$buildVer = (Get-Content (Join-Path $root 'data\index.json') -Raw | ConvertFrom-Json).v
 
 # индекс: {t, a, u}
 $rows = foreach ($x in (Get-Content $data -Raw | ConvertFrom-Json)) {
@@ -49,9 +50,9 @@ $js = Rep $js 'var s=null,m=null;' ('var s=null,m=null;' + $helper)
 # автообновление базы: раз в час тихо проверяет манифест и подтягивает свежий индекс,
 # кэш живёт в localStorage, поэтому оффлайн стартует последняя версия
 $upd = @'
-(function(){var C="ac_index_cache",M="ac_index_meta",TTL=36e5,U=window.__AC_DB||"__REPO__",P=U.replace(/^https:\/\/raw\.githubusercontent\.com\//,"").replace(/\/main$/,""),J="https://cdn.jsdelivr.net/gh/"+P+"@main",G="https://api.github.com/repos/"+P+"/contents/data/";function ap(a){MI=a.map(function(x){return{t:x.t,a:x.a,u:x.u||x.url}});MT.clear();for(const r of MI){const t=r.t;if(!MT.has(t))MT.set(t,[]);MT.get(t).push(r)}window.__AC_INDEX=MI}try{var c=JSON.parse(localStorage.getItem(C)||"null");if(c&&Array.isArray(c.data)&&c.data.length){ap(c.data);window.__AC_VER=c.v||""}}catch(e){}async function g(u){var r=await fetch(u,{cache:"no-store"});if(!r.ok)throw 0;return r.json()}async function man(){try{return await g(U+"/data/index.json?t="+Date.now())}catch(e){}try{return await g(J+"/data/index.json")}catch(e){}var j=await g(G+"index.json");return JSON.parse(atob((j.content||"").replace(/\s+/g,"")))}async function idx(){try{return await g(U+"/data/merged.json?t="+Date.now())}catch(e){}try{return await g(J+"/data/merged.json")}catch(e){}var j=await g(G+"merged.json");return JSON.parse(atob((j.content||"").replace(/\s+/g,"")))}async function run(){var m=null;try{m=JSON.parse(localStorage.getItem(M)||"null")}catch(e){}if(m&&m.ts&&Date.now()-m.ts<TTL&&m.v&&m.v===window.__AC_VER)return;try{var j=await man();if(!j||!j.v)return;localStorage.setItem(M,JSON.stringify({v:j.v,ts:Date.now()}));if(j.v===window.__AC_VER)return;var d=await idx();if(!Array.isArray(d)||!d.length)return;ap(d);window.__AC_VER=j.v;localStorage.setItem(C,JSON.stringify({v:j.v,data:d}));console.info("[AntiCensor] база обновлена:",d.length)}catch(e){}}setTimeout(run,2500)})();
+(function(){var C="ac_index_cache",M="ac_index_meta",TTL=36e5,U=window.__AC_DB||"__REPO__",P=U.replace(/^https:\/\/raw\.githubusercontent\.com\//,"").replace(/\/main$/,""),J="https://cdn.jsdelivr.net/gh/"+P+"@main",G="https://api.github.com/repos/"+P+"/contents/data/";function ap(a){MI=a.map(function(x){return{t:x.t,a:x.a,u:x.u||x.url}});MT.clear();for(const r of MI){const t=r.t;if(!MT.has(t))MT.set(t,[]);MT.get(t).push(r)}window.__AC_INDEX=MI}try{var c=JSON.parse(localStorage.getItem(C)||"null"),bv="__BUILD__",cv=c&&c.v?String(c.v):"",bt=parseInt(bv,10)||0,ct=parseInt(cv,10)||0;if(c&&Array.isArray(c.data)&&c.data.length&&ct>bt){ap(c.data);window.__AC_VER=cv}else{window.__AC_VER=bv;if(!c||cv!==bv)localStorage.setItem(C,JSON.stringify({v:bv,data:MI}))}}catch(e){}async function g(u){var r=await fetch(u,{cache:"no-store"});if(!r.ok)throw 0;return r.json()}async function man(){try{return await g(U+"/data/index.json?t="+Date.now())}catch(e){}try{return await g(J+"/data/index.json")}catch(e){}var j=await g(G+"index.json");return JSON.parse(atob((j.content||"").replace(/\s+/g,"")))}async function idx(){try{return await g(U+"/data/merged.json?t="+Date.now())}catch(e){}try{return await g(J+"/data/merged.json")}catch(e){}var j=await g(G+"merged.json");return JSON.parse(atob((j.content||"").replace(/\s+/g,"")))}async function run(){var m=null;try{m=JSON.parse(localStorage.getItem(M)||"null")}catch(e){}if(m&&m.ts&&Date.now()-m.ts<TTL&&m.v&&m.v===window.__AC_VER)return;try{var j=await man();if(!j||!j.v)return;var nv=parseInt(j.v,10)||0,cv=parseInt(window.__AC_VER,10)||0;if(nv<=cv)return;localStorage.setItem(M,JSON.stringify({v:j.v,ts:Date.now()}));if(j.v===window.__AC_VER)return;var d=await idx();if(!Array.isArray(d)||!d.length)return;ap(d);window.__AC_VER=j.v;localStorage.setItem(C,JSON.stringify({v:j.v,data:d}));console.info("[AntiCensor] база обновлена:",d.length)}catch(e){}}setTimeout(run,2500)})();
 '@
-$js = Rep $js 'function FN(it){return LA(it)}' ('function FN(it){return LA(it)}' + $upd.Replace('__REPO__', $RepoUrl))
+$js = Rep $js 'function FN(it){return LA(it)}' ('function FN(it){return LA(it)}' + $upd.Replace('__REPO__', $RepoUrl).Replace('__BUILD__', $buildVer))
 $js = Rep $js 'let i=E(n,e);!i||i===m||' 'let i=E(n,e)||(w().has(n)?null:FN(t[0]));!i||i===m||'
 $js = Rep $js 'let i=E(n,e);if(i)try{' 'let i=E(n,e)||(w().has(n)?null:FI());if(i)try{'
 $js = Rep $js 'let i=M(n,e),o=prompt(' 'let i=M(n,e)||FI(),o=prompt('
@@ -68,22 +69,129 @@ $js = Rep $js '"use strict";(()=>{if(window.__AC_CORE)return;' '"use strict";(()
 # состояние сессии и помощники
 $life = @'
 
-var GEN=0,SES=null,ST=0,LMUT=Date.now(),USER_MUTED=false,OBS=false,FIXM=false;
+var GEN=0,SES=null,ST=0,LMUT=0,USER_MUTED=false,OBS=false,FIXM=false;
 try{USER_MUTED=OBS=!!Spicetify.Player.getMute()}catch(e){}
 function isMuted(){try{return !!Spicetify.Player.getMute()}catch(e){return false}}
-function desired(){return SES?true:null}
-function mut(on,n){
+var REP_TITLE="\u0413\u0440\u043e\u043c\u043a\u043e\u0441\u0442\u044c \u043d\u0435 \u0446\u0435\u043d\u0437\u0443\u0440\u0438\u0440\u043e\u0432\u0430\u043d\u043d\u043e\u0433\u043e \u0442\u0440\u0435\u043a\u0430";
+var ICON_ON='<svg data-ac-rep="1" viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8.2 2.2 4.7 5H2.5v6h2.2l3.5 2.8V2.2z"/><path d="M10.4 5.1a4.1 4.1 0 0 1 0 5.8l-.9-.9a2.9 2.9 0 0 0 0-4l.9-.9z"/><path d="M12.1 3.4a6.6 6.6 0 0 1 0 9.2l-.9-.9a5.4 5.4 0 0 0 0-7.4l.9-.9z"/></svg>';
+var ICON_OFF='<svg data-ac-rep="1" viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8.2 2.2 4.7 5H2.5v6h2.2l3.5 2.8V2.2z"/><path d="M10.1 5.9 11 5l4 4-.9.9-4-4z"/><path d="M15 5.9 14.1 5l-4 4 .9.9 4-4z"/></svg>';
+function repBtn(){return document.querySelector('[data-testid="volume-bar-toggle-mute-button"]')}
+// иконка на замене показывает громкость замены, а не mute оригинала
+function paintRepIcon(){
+  var mb=repBtn();if(!mb)return;
+  if(!mb.hasAttribute("data-ac-icon"))mb.setAttribute("data-ac-icon",mb.innerHTML);
+  if(!mb.hasAttribute("data-ac-title"))mb.setAttribute("data-ac-title",mb.title||"");
+  if(!mb.hasAttribute("data-ac-aria"))mb.setAttribute("data-ac-aria",mb.getAttribute("aria-label")||"");
+  var off=!!(SES&&SES.userMuted),st=off?"1":"0";
+  if(mb.getAttribute("data-ac-st")!==st||!mb.querySelector("svg[data-ac-rep]")){
+    mb.innerHTML=off?ICON_OFF:ICON_ON,mb.setAttribute("data-ac-st",st);
+  }
+  var lbl=off?"\u0412\u043a\u043b\u044e\u0447\u0438\u0442\u044c \u0437\u0432\u0443\u043a":"\u0412\u044b\u043a\u043b\u044e\u0447\u0438\u0442\u044c \u0437\u0432\u0443\u043a";
+  mb.title=lbl,mb.setAttribute("aria-label",lbl);
+}
+function restoreRepIcon(){
+  var mb=repBtn();if(!mb)return;
+  if(mb.hasAttribute("data-ac-icon")){mb.innerHTML=mb.getAttribute("data-ac-icon");mb.removeAttribute("data-ac-icon")}
+  if(mb.hasAttribute("data-ac-aria")){mb.setAttribute("aria-label",mb.getAttribute("data-ac-aria"));mb.removeAttribute("data-ac-aria")}
+  mb.removeAttribute("data-ac-st");
+  mb.title=mb.getAttribute("data-ac-title")||"",mb.removeAttribute("data-ac-title");
+}
+function repGrad(a){return "linear-gradient(to right,#e91429 0%,#e91429 "+(a*100)+"%,rgba(233,20,41,.25) "+(a*100)+"%,rgba(233,20,41,.25) 100%)"}
+function repRange(){return S?S.querySelector('input[type="range"]'):null}
+function repPaint(a){var el=repRange();if(el){el.value=String(a);el.style.background=repGrad(a)}}
+function repSet(a){a=Math.max(0,Math.min(1,a));u=a;if(r)r.volume=a;if(a>0)localStorage.setItem("ac_vol_base",String(a));repPaint(a)}
+var VGEN=0;
+// после снятия mute доводим штатную громкость до уровня замены
+function volTo(v,n){
+  var g=++VGEN;
+  (function step(k){
+    if(g!==VGEN)return;
+    if(!isMuted()){
+      if(v>0&&Math.abs(Spicetify.Player.getVolume()-v)>.01){try{Spicetify.Player.setVolume(v)}catch(e){}}
+      return;
+    }
+    setNative(false);
+    if(k>0)setTimeout(function(){step(k-1)},140);
+  })(n);
+}
+var SWAP=null;
+function swapUrl(){try{var id=v(),db=window.__AC_DB;return E(id,db)||(w().has(id)?null:FI())}catch(e){return null}}
+function toggleSwap(){
   try{
-    if(isMuted()===on)return;
-    var b=document.querySelector('[data-testid="volume-bar-toggle-mute-button"]');
-    if(b){LMUT=Date.now(),b.click()}
-    else if(Spicetify.Player.setMute){Spicetify.Player.setMute(on)}
-    else if(!on&&u>0){Spicetify.Player.setVolume(u)}
+    if(SES){release();Spicetify.showNotification&&Spicetify.showNotification("\u0412\u043a\u043b\u044e\u0447\u0435\u043d\u0430 \u0446\u0435\u043d\u0437\u0443\u0440\u043d\u0430\u044f \u0432\u0435\u0440\u0441\u0438\u044f");return}
+    var u2=swapUrl();if(u2){
+      x(u2);
+      Spicetify.showNotification&&Spicetify.showNotification("\u0412\u043a\u043b\u044e\u0447\u0435\u043d\u0430 \u0432\u0435\u0440\u0441\u0438\u044f \u0431\u0435\u0437 \u0446\u0435\u043d\u0437\u0443\u0440\u044b, \u0438\u043d\u0442\u0435\u0440\u0444\u0435\u0439\u0441 \u043e\u043a\u0440\u0430\u0448\u0438\u0432\u0430\u0435\u0442\u0441\u044f \u0432 \u043a\u0440\u0430\u0441\u043d\u044b\u0439 \u0442\u043e\u043b\u044c\u043a\u043e \u0434\u043b\u044f \u0442\u0430\u043a\u0438\u0445 \u0442\u0440\u0435\u043a\u043e\u0432");
+    }
   }catch(e){}
-  if(n>0)setTimeout(function(){
-    var d0=desired();d0===null&&(d0=on);
-    if(isMuted()!==d0)mut(d0,n-1);
-  },160);
+}
+function makeSwap(){
+  if(SWAP&&SWAP.isConnected)return SWAP;
+  var sh=document.querySelector('[data-testid="control-button-shuffle"]');
+  if(!sh){var rp=document.querySelector('[data-testid="control-button-repeat"]');sh=rp&&rp.parentElement&&rp.parentElement.firstElementChild}
+  if(!sh||!sh.parentElement)return null;
+  var b=document.createElement("button");
+  b.id="ac-swap";b.type="button";b.textContent="EXPLT";
+  b.addEventListener("click",function(e){e.preventDefault();e.stopPropagation();toggleSwap()});
+  sh.parentElement.insertBefore(b,sh);
+  SWAP=b;return b;
+}
+function paintSwap(){
+  var b=SWAP&&SWAP.isConnected?SWAP:makeSwap();
+  if(!b)return;
+  var on=!!SES;
+  b.dataset.on=on?"1":"0";
+  var t=on?"\u0412\u0435\u0440\u043d\u0443\u0442\u044c \u0446\u0435\u043d\u0437\u0443\u0440\u043d\u0443\u044e \u0432\u0435\u0440\u0441\u0438\u044e":"\u0412\u043a\u043b\u044e\u0447\u0438\u0442\u044c \u0432\u0435\u0440\u0441\u0438\u044e \u0431\u0435\u0437 \u0446\u0435\u043d\u0437\u0443\u0440\u044b";
+  b.title=t;b.setAttribute("aria-label",t);
+}
+var CTXAT=0;
+// помечаем строку текущего плейлиста/альбома в библиотеке: держится и на паузе
+function markContext(){
+  var dst=null;
+  try{dst=Spicetify.Player.data.context&&Spicetify.Player.data.context.uri}catch(e){}
+  if(!dst)return;
+  var id=dst.split(":").pop();
+  var rows=document.querySelectorAll(".main-yourLibraryX-listItem");
+  for(var i=0;i<rows.length;i++){
+    var r=rows[i],on=(r.getAttribute("aria-labelledby")||"").indexOf(id)>=0;
+    if(!on){
+      var a=r.querySelector('a[href*="/playlist/"],a[href*="/album/"],a[href*="/artist/"]');
+      if(a)on=(a.getAttribute("href")||"").indexOf(id)>=0;
+    }
+    r.classList.toggle("ac-ctx-active",on);
+  }
+  var item=null;
+  try{item=Spicetify.Player.data.item}catch(e){}
+  var nm=item&&item.name?(item.name+"").trim():"";
+  var qrows=document.querySelectorAll("[aria-label=\"\u041e\u0447\u0435\u0440\u0435\u0434\u044c\"] [role=\"row\"]");
+  for(var j=0;j<qrows.length;j++){
+    var qr=qrows[j],qon=false;
+    if(nm){
+      var qt=qr.querySelector("[class*=\"legacy-list-row-title\"]");
+      qon=!!(qt&&(qt.textContent||"").replace("EXPLT","").trim()===nm);
+    }
+    qr.classList.toggle("ac-q-current",qon);
+  }
+}
+// чего хотим от штатного mute: при замене он всегда выключен (глушим ценз),
+// без замены — ровно то, что выбрал пользователь
+function nativeTarget(){return SES?true:!!USER_MUTED}
+function setNative(on){
+  try{
+    if(isMuted()===on)return true;
+    var b=document.querySelector('[data-testid="volume-bar-toggle-mute-button"]');
+    if(b){LMUT=Date.now();b.click();return true}
+    if(Spicetify.Player.setMute){LMUT=Date.now();Spicetify.Player.setMute(on);return true}
+  }catch(e){}
+  return false
+}
+// доводим mute до цели с повторами, не считая клик успешным заранее
+function enforce(gen,n){
+  if(gen!==GEN)return;
+  var want=nativeTarget();
+  if(isMuted()!==want&&Date.now()-LMUT>250)setNative(want);
+  if(n>0)setTimeout(function(){enforce(gen,n-1)},180);
+  else OBS=isMuted();
 }
 function release(){
   GEN++,ST&&(clearTimeout(ST),ST=0),c&&c();
@@ -92,13 +200,11 @@ function release(){
   });
   r=null,d=false;
   var s0=SES;SES=null,J();
-  if(s0&&!s0.wasMuted){
-    mut(false,2);
-    if(s0.base>0&&Math.abs(Spicetify.Player.getVolume()-s0.base)>.01){
-      try{Spicetify.Player.setVolume(s0.base)}catch(e){}
-    }
-  }
-  USER_MUTED=s0?s0.wasMuted:isMuted(),OBS=USER_MUTED;
+  document.body.classList.remove("anticensor-replaced");
+  paintSwap();
+  // после размьючивания переносим громкость замены на ценз, чтобы не было скачка
+  if(s0&&!s0.userMuted&&u>0)volTo(u,10);
+  enforce(GEN,10);OBS=isMuted();
 }
 document.addEventListener("input",function(e){
   var t=e.target;
@@ -106,53 +212,88 @@ document.addEventListener("input",function(e){
   var v0=parseFloat(t.value);
   if(!(v0>0))return;
   u=v0,localStorage.setItem("ac_vol_base",String(v0));
-  SES&&(SES.base=v0,r&&(r.volume=v0));
+  if(SES){SES.base=v0,r&&(r.volume=v0)}
   if(USER_MUTED){
-    USER_MUTED=false,OBS=false;
-    SES&&(SES.wasMuted=false,SES.manual=false,r&&(r.muted=false));
-    LMUT=Date.now();try{Spicetify.Player.setMute(false)}catch(e){}
+    USER_MUTED=false;
+    if(SES){SES.userMuted=false,r&&(r.muted=false)}
+    paintRepIcon();
+    enforce(GEN,6);
   }
 },true);
 document.addEventListener("click",function(e){
   var b=e.target&&e.target.closest&&e.target.closest('[data-testid="volume-bar-toggle-mute-button"]');
   if(!b)return;
-  if(Date.now()-LMUT<400)return;
-  var on=!USER_MUTED;
-  USER_MUTED=on,OBS=true;
-  if(SES){SES.manual=true,SES.wasMuted=on;if(r)r.muted=on}
-  setTimeout(function(){SES&&mut(true,3)},150);
+  if(Date.now()-LMUT<400)return; // наш программный клик
+  if(SES){
+    // на замене кнопка управляет громкостью замены; ценз остаётся в mute
+    e.preventDefault();e.stopPropagation();
+    if(!USER_MUTED){
+      USER_MUTED=true;
+      SES.lastVol=u>0?u:(SES.lastVol>0?SES.lastVol:1);
+      if(r)r.muted=true;
+      repPaint(0);
+    }else{
+      USER_MUTED=false;
+      var v=SES.lastVol>0?SES.lastVol:(u>0?u:1);
+      if(r)r.muted=false;
+      repSet(v);
+    }
+    SES.userMuted=USER_MUTED;
+    paintRepIcon();
+    OBS=isMuted(),enforce(GEN,6);
+    return;
+  }
+  // без замены не мешаем штатному mute, но запоминаем намерение после клика
+  setTimeout(function(){
+    if(SES)return;
+    USER_MUTED=isMuted(),OBS=USER_MUTED;
+  },80);
 },true);
 setInterval(function(){
-  var m=isMuted();
-  if(m!==OBS){
-    if(Date.now()-LMUT<900){OBS=m;return}
-    OBS=m,USER_MUTED=m;
-    if(SES){SES.manual=false,SES.wasMuted=m;if(r)r.muted=m}
-  }
+  OBS=isMuted();
+  if(SES&&!r){release();return}
+  if(SES)paintRepIcon();
+  paintSwap();
+  if(SES&&isMuted()!==true&&Date.now()-LMUT>600)setNative(true);
+  if(Date.now()-CTXAT>1800){CTXAT=Date.now();markContext()}
   if(SES&&(!S||!S.isConnected)&&document.querySelector('[data-testid="volume-bar"]'))_r(3);
-  if(!SES||SES.manual)return;
-  isMuted()||mut(true,1);
 },500);
-window.__AC_M=function(){return{m:isMuted(),u:USER_MUTED,o:OBS,lm:Date.now()-LMUT,fix:FIXM,ses:!!SES,man:SES?SES.manual:null,was:SES?SES.wasMuted:null,rv:r?r.muted:null,sld:!!S}};
+(function(){
+  var s=document.getElementById("ac-red-vol");
+  if(s)return;
+  s=document.createElement("style"),s.id="ac-red-vol";
+  s.textContent='[data-testid="volume-bar"].anticensor-replaced [data-testid="volume-bar-toggle-mute-button"]{color:#e91429!important;opacity:1!important}[data-testid="volume-bar"].anticensor-replaced [data-testid="volume-bar-toggle-mute-button"] svg{fill:#e91429!important}body.anticensor-replaced .x-progressBar-fillColor{background-color:#e91429!important}body.anticensor-replaced .x-progressBar-progressFillColor{background-color:rgba(233,20,41,.35)!important}body.anticensor-replaced .progress-bar__slider{background-color:#e91429!important}body.anticensor-replaced .encore-bright-accent-set{background-color:#e91429!important;color:#fff!important}body.anticensor-replaced .encore-bright-accent-set svg{fill:currentColor!important}#ac-swap{-webkit-appearance:none;appearance:none;background:transparent;border:1.5px solid #1ed760;border-radius:4px;color:#1ed760;font-size:10px;font-weight:700;line-height:32px;font-family:inherit;height:32px;min-width:44px;padding:0 6px;margin:0;cursor:pointer;letter-spacing:.4px;display:inline-flex;align-items:center;justify-content:center;flex:none;box-shadow:none}#ac-swap[data-on="1"]{border-color:#e91429;color:#e91429}#ac-swap:hover{filter:brightness(1.2)}body.anticensor-replaced [data-testid="lyrics-button"].main-genericButton-buttonActive,body.anticensor-replaced [data-testid="control-button-queue"].main-genericButton-buttonActive{color:#e91429!important}body.anticensor-replaced [data-testid="lyrics-button"].main-genericButton-buttonActiveDot:after,body.anticensor-replaced [data-testid="control-button-queue"].main-genericButton-buttonActiveDot:after{background-color:#e91429!important}body.anticensor-replaced button.encore-internal-color-text-bright-accent{color:#e91429!important}body.anticensor-replaced button.encore-internal-color-text-bright-accent svg{fill:#e91429!important}body.anticensor-replaced [data-testid="add-button"],body.anticensor-replaced [data-testid="add-button"] *{color:#e91429!important}body.anticensor-replaced [data-testid="add-button"] svg,body.anticensor-replaced [data-testid="add-button"] path{fill:#e91429!important}body.anticensor-replaced img[src*="equaliser"]{filter:brightness(0) saturate(100%) invert(16%) sepia(95%) saturate(4000%) hue-rotate(347deg) brightness(94%) contrast(96%)!important}body.anticensor-replaced .main-trackList-trackListRow:has(img[src*="equaliser"]) .main-trackList-rowMainContentTitle{color:#e91429!important}body.anticensor-replaced [role="row"]:has(img[src*="equaliser"]) [class*="legacy-list-row-title"]{color:#e91429!important}body.anticensor-replaced .ac-q-current [class*="legacy-list-row-title"],body.anticensor-replaced .ac-q-current [data-encore-id="listRowTitle"]{color:#e91429!important}body.anticensor-replaced .main-yourLibraryX-listItem svg[style*="--text-bright-accent"]{fill:#e91429!important;--encore-icon-fill:#e91429!important}body.anticensor-replaced .main-yourLibraryX-listItem:has([class*="dnLJySP7"]) svg{fill:#e91429!important}body.anticensor-replaced .main-yourLibraryX-listItem.ac-ctx-active [class*="legacy-list-row-title"],body.anticensor-replaced .main-yourLibraryX-listItem.ac-ctx-active [data-encore-id="listRowTitle"]{color:#e91429!important}body.anticensor-replaced .main-yourLibraryX-listItem.ac-ctx-active svg{fill:#e91429!important;--encore-icon-fill:#e91429!important}body.anticensor-replaced [role="tab"][aria-selected="true"],body.anticensor-replaced [class*="tab-item"][aria-selected="true"]{color:#e91429!important}body.anticensor-replaced [role="tab"][aria-selected="true"]:before,body.anticensor-replaced [class*="tab-item"][aria-selected="true"]:before{background-color:#e91429!important}';
+  document.head.appendChild(s);
+})();
+window.__AC_M=function(){return{m:isMuted(),u:USER_MUTED,o:OBS,lm:Date.now()-LMUT,fix:FIXM,ses:!!SES,man:SES?!!SES.userMuted:null,was:SES?!!SES.userMuted:null,rv:r?r.muted:null,sld:!!S,tgt:nativeTarget()}};
 '@
 $js = Rep $js 'var s=null,m=null;' ('var s=null,m=null;' + $life)
 
 # g() теперь полный release
 $js = Rep $js 'function g(){r&&(r.pause(),r.src="",r.remove(),r=null,d=!1,c=null,J())}' 'function g(){release()}'
-$js = Rep $js 'var d=!1,c=null,r=null,u=1;' 'var d=!1,c=null,r=null,u=parseFloat(localStorage.getItem("ac_vol_base")||"")||.5;'
+$js = Rep $js 'var d=!1,c=null,r=null,u=1;' 'var d=!1,c=null,r=null,u=(function(){try{var v=Spicetify.Player.getVolume();if(v>0)return v}catch(e){}return parseFloat(localStorage.getItem("ac_vol_base")||"")||.5})();'
 $js = Rep $js 'document.querySelector(''.volume-bar[data-testid="volume-bar"]'')' 'document.querySelector(''[data-testid="volume-bar"]'')'
 $js = Rep $js 'function _(){let e=document.querySelector(''[data-testid="volume-bar"]'');if(!e)return;let t=e.querySelector(":scope > *:not(button)");if(!t)return;' 'function _(){let e=document.querySelector(''[data-testid="volume-bar"]'');if(!e)return false;let t=e.querySelector(":scope > *:not(button)");if(!t)return false;'
 $js = Rep $js 'e.appendChild(o),S=o}' 'e.appendChild(o),S=o;return true}function _r(n){if(!SES)return;if(_())return;n>0&&setTimeout(function(){SES&&_r(n-1)},300)}'
 
+# красная шкала замены: цвет, подпись, красная иконка
+$js = Rep $js 'let n=a=>`linear-gradient(to right,#fff 0%,#fff ${a*100}%,rgba(255,255,255,.3) ${a*100}%,rgba(255,255,255,.3) 100%)`' 'let n=repGrad'
+$js = Rep $js 'i.value=String(u)' 'i.value=String(SES&&SES.userMuted?0:u)'
+$js = Rep $js 'background:${n(u)};' 'background:${n(i.value)};'
+$js = Rep $js 'i.addEventListener("input",()=>{let a=parseFloat(i.value);r&&(r.volume=a),u=a,i.style.background=n(a)})' 'i.addEventListener("input",()=>{let a=parseFloat(i.value);if(a>0&&SES&&SES.userMuted){USER_MUTED=false,SES.userMuted=false,r&&(r.muted=false),paintRepIcon()}repSet(a)})'
+$js = Rep $js 'i.type="range",i.min="0"' 'i.type="range",i.title="\u0413\u0440\u043e\u043c\u043a\u043e\u0441\u0442\u044c \u043d\u0435 \u0446\u0435\u043d\u0437\u0443\u0440\u0438\u0440\u043e\u0432\u0430\u043d\u043d\u043e\u0433\u043e \u0442\u0440\u0435\u043a\u0430",i.setAttribute("aria-label","\u0413\u0440\u043e\u043c\u043a\u043e\u0441\u0442\u044c \u043d\u0435 \u0446\u0435\u043d\u0437\u0443\u0440\u0438\u0440\u043e\u0432\u0430\u043d\u043d\u043e\u0433\u043e \u0442\u0440\u0435\u043a\u0430"),i.min="0"'
+$js = Rep $js 'function _(){let e=document.querySelector(''[data-testid="volume-bar"]'');if(!e)return false;' 'function _(){let e=document.querySelector(''[data-testid="volume-bar"]'');if(!e)return false;e.classList.add("anticensor-replaced");document.body.classList.add("anticensor-replaced");paintRepIcon();paintSwap();'
+$js = Rep $js 'function J(){S?.remove(),S=null,p&&(p.style.visibility="",p=null)}' 'function J(){S?.remove(),S=null,p&&(p.style.visibility="",p=null);var e=document.querySelector(''[data-testid="volume-bar"]'');e&&e.classList.remove("anticensor-replaced");document.body.classList.remove("anticensor-replaced");restoreRepIcon()}'
+
 # новая сессия трека, база громкости не берётся из getVolume() при mute
-$js = Rep $js 'function x(e){g(),u=Spicetify.Player.getVolume(),_(),' 'function x(e){var g0;g(),g0=GEN,SES={wasMuted:USER_MUTED,manual:!1,base:(Spicetify.Player.getVolume()>0?Spicetify.Player.getVolume():u)},SES.base>0||(SES.base=.5),u=SES.base,_r(8),'
+$js = Rep $js 'function x(e){g(),u=Spicetify.Player.getVolume(),_(),' 'function x(e){var g0;g(),g0=GEN,VGEN++,SES={userMuted:!!USER_MUTED,manual:!1,base:(u>0?u:(Spicetify.Player.getVolume()>0?Spicetify.Player.getVolume():.5))},SES.base>0||(SES.base=.5),SES.lastVol=SES.base,u=SES.base,_r(8),document.body.classList.add("anticensor-replaced"),'
 
 # переиспользовать предзагруз только если он ещё в документе
 $js = Rep $js 's&&m===e?(r=s,s=null,m=null)' 's&&m===e&&s.isConnected?(r=s,s=null,m=null)'
 
 # пометить замену и заглушить оригинал до play()
 $js = Rep $js 'r.src=e,r.style.display="none",document.body.appendChild(r)' 'r.src=e,r.style.display="none",r.setAttribute("data-ac-replacement","1"),document.body.appendChild(r)'
-$js = Rep $js 'r.volume=u,d=!0;' 'r.volume=u,r.muted=SES?SES.wasMuted:isMuted(),d=!0,LMUT=Date.now(),mut(!0,3);'
+$js = Rep $js 'r.volume=u,d=!0;' 'r.volume=u,r.muted=!!USER_MUTED,d=!0,enforce(GEN,8);repPaint(SES.userMuted?0:u);'
 
 # поздний canplay старого поколения не играет; пауза пользователя не перебивается
 $js = Rep $js 'let t=()=>{r&&(r.currentTime=' 'let t=()=>{if(g0!==GEN||!r)return;r.currentTime='
@@ -168,15 +309,18 @@ $js = Rep $js 'c=()=>{d=!1,clearInterval(n),r?.removeEventListener("ended",i),Sp
 
 # смена трека: убрать прошлое синхронно, сбросить предзагруз, отменяемый таймер, else release
 $js = Rep $js 'function V(e){return function(){c?.(),setTimeout(()=>{let n=v();if(!n)return;let i=E(n,e)||(w().has(n)?null:FI());if(i)try{x(i),Spicetify.showNotification(l.replaced)}catch(o){console.error("[AntiCensor] replaceAudio error:",o)}H(e)},300)}}' 'function V(e){return function(){g(),ST&&(clearTimeout(ST),ST=0),s&&(s.src="",s.remove(),s=null),m=null;var g0=GEN;ST=setTimeout(function(){if(g0!==GEN)return;let n=v();if(!n)return;let i=E(n,e)||(w().has(n)?null:FI());if(i)try{x(i),Spicetify.showNotification(l.replaced)}catch(o){console.error("[AntiCensor] replaceAudio error:",o)}else g();H(e)},300)}}'
+# кратко объясняем красную иконку в уведомлении
+$js = Rep $js 'Spicetify.showNotification(l.replaced)' 'Spicetify.showNotification(l.replaced+", \u0438\u043d\u0442\u0435\u0440\u0444\u0435\u0439\u0441 \u043e\u043a\u0440\u0430\u0448\u0438\u0432\u0430\u0435\u0442\u0441\u044f \u0432 \u043a\u0440\u0430\u0441\u043d\u044b\u0439 \u0442\u043e\u043b\u044c\u043a\u043e \u0434\u043b\u044f \u0442\u0430\u043a\u0438\u0445 \u0442\u0440\u0435\u043a\u043e\u0432")'
 
 # предзагруз помечаем отдельно
 $js = Rep $js 's.style.display="none",document.body.appendChild(s)' 's.style.display="none",s.setAttribute("data-ac-preload","1"),document.body.appendChild(s)'
 
 # если старый аддон успел загрузиться раньше — снять его шкалу и висящий mute
-$js = Rep $js 'let t=V(e);Spicetify.Player.addEventListener("songchange",t),t(),B(e)' 'document.getElementById("ac-vol")&&(document.getElementById("ac-vol").remove(),mut(false,3));var st0=0,si=setInterval(function(){if(st0++>22){clearInterval(si);return}var v1=Spicetify.Player.getVolume();if(!isMuted()&&v1>0)u=v1;if(!FIXM&&st0>=2){FIXM=true;if(isMuted()&&!(v1>0)){LMUT=Date.now();try{Spicetify.Player.setMute(false)}catch(e){}}USER_MUTED=false,OBS=isMuted(),SES&&(SES.wasMuted=false,r&&(r.muted=false))}},1200);let t=V(e);Spicetify.Player.addEventListener("songchange",t),t(),B(e)'
+$js = Rep $js 'let t=V(e);Spicetify.Player.addEventListener("songchange",t),t(),B(e)' 'document.getElementById("ac-vol")&&document.getElementById("ac-vol").remove();var st0=0,si=setInterval(function(){if(st0++>22){clearInterval(si);return}var v1=Spicetify.Player.getVolume();if(!isMuted()&&v1>0)u=v1;if(!FIXM&&st0>=2){FIXM=true;if(isMuted()&&!(v1>0)){USER_MUTED=false;LMUT=Date.now();try{Spicetify.Player.setMute(false)}catch(e){}}OBS=isMuted();SES&&(SES.userMuted=false,r&&(r.muted=false))}},1200);let t=V(e);Spicetify.Player.addEventListener("songchange",t),t(),B(e)'
+$js = Rep $js 'document.getElementById("ac-vol")&&document.getElementById("ac-vol").remove();' 'window.__AC_DB=e;document.getElementById("ac-vol")&&document.getElementById("ac-vol").remove();'
 
 # контроль сборки
-foreach ($need in 'function release(){', 'data-ac-replacement', 'else g();H(e)', 'window.__AC_UI=1', 'st0>=2', 'r.volume=v0', 'FIXM') {
+foreach ($need in 'function release(){', 'function nativeTarget(){', 'function enforce(', 'function paintRepIcon(){', 'function repSet(', 'function paintSwap(', 'function volTo(', '#ac-swap', 'restoreRepIcon()', 'x-progressBar-fillColor', 'anticensor-replaced', 'userMuted:!!USER_MUTED', 'r.muted=!!USER_MUTED', 'data-ac-replacement', 'else g();H(e)', 'window.__AC_UI=1', 'st0>=2', 'r.volume=v0', 'FIXM') {
   if (-not $js.Contains($need)) { throw "patch missing: $need" }
 }
 

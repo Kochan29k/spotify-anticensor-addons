@@ -25,6 +25,18 @@
   let userUnmute = false;
   let lastHideAt = 0;
 
+  // ядро владеет шкалой и mute — полностью отпускаем управление
+  function standDown() {
+    restoreTimers.forEach(clearTimeout);
+    restoreTimers = [];
+    current = null;
+    stale = null;
+    level = null;
+    userUnmute = false;
+    mutedByUs = false;
+    if (box) { box.remove(); box = null; }
+  }
+
   const bar = () => document.querySelector("[data-testid=\"volume-bar\"]");
   const P = () => Spicetify.Player;
   const isMuted = () => { try { return !!P().getMute(); } catch (e) { return false; } };
@@ -57,6 +69,7 @@
 
   // обычную громкость запоминаем; держим mute, пока пользователь сам не вернул звук
   setInterval(() => {
+    if (window.__AC_UI) { if (current || box) standDown(); return; }
     if (!current) {
       const v = P().getVolume();
       if (v > 0.001) remember(v);
@@ -150,7 +163,7 @@
   }
 
   function show(audio) {
-    if (window.__AC_UI) { if (box) { box.remove(); box = null; } return; }
+    if (window.__AC_UI) { standDown(); return; }
     restoreTimers.forEach(clearTimeout);
     restoreTimers = [];
     if (!ensure()) return;
@@ -193,7 +206,7 @@
   }
 
   function sync() {
-    if (window.__AC_UI) { if (box) { box.remove(); box = null; } return; }
+    if (window.__AC_UI) { standDown(); return; }
     const all = [...document.querySelectorAll(SEL)].filter((a) => a.isConnected);
     const audio = all.filter((a) => a !== stale).pop();
     if (audio) {

@@ -53,7 +53,7 @@ function LoadUrls([string]$manifestUrl) {
       $tpl = $store.urlTemplate
       if ($tpl -notmatch '^https?://') { $tpl = "https://$tpl" }
       foreach ($tid in $store.trackIds) {
-        $id = if ($tid -is [string]) { $tid } else { "$($tid.id)" }
+        $id = if ($tid -is [string] -or $tid -is [ValueType]) { "$tid" } else { "$($tid.id)" }
         if ($id -match '^\d+$' -and -not $urls.ContainsKey($id)) { $urls[$id] = $tpl.Replace('%%', $id) }
       }
       if ($store.tracks) {

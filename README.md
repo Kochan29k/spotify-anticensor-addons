@@ -4,6 +4,8 @@
 
 Windows, Spicetify, Spotify 1.2.x.
 
+**Версия 1.1** — объединённая база на 2315 треков, кнопка EXPLT и красный интерфейс замены. История изменений — [CHANGELOG.md](CHANGELOG.md).
+
 [![Spicetify](https://img.shields.io/badge/Spicetify-extension-1ed760)](https://spicetify.app) [![Windows](https://img.shields.io/badge/platform-Windows-0078d4)](#установка) [![Telegram](https://img.shields.io/badge/Telegram-@Kochan29k-26A5E4?logo=telegram&logoColor=white)](https://t.me/Kochan29k)
 
 ![AntiCensor Add-ons](docs/hero.jpg)
@@ -12,7 +14,7 @@ Windows, Spicetify, Spotify 1.2.x.
 
 | Файл | Назначение |
 |---|---|
-| `extensions/AntiCensor.js` | AntiCensor с встроенным объединённым индексом (1067 записей) и резервным поиском по названию и исполнителю |
+| `extensions/AntiCensor.js` | AntiCensor с встроенным объединённым индексом (2315 записей) и резервным поиском по названию и исполнителю |
 | `extensions/AntiCensorBadges.js` | Красная обводка штатной иконки Explicit, если у трека есть замена. Иконка не клонируется |
 | `extensions/AntiCensorVolume.js` | Второй ползунок под основным: управляет громкостью подмены, оригинал глушится |
 | `tools/rebuild.ps1` | Сборка индекса из баз-источников в `data/merged.json` и `data/index.json` |
