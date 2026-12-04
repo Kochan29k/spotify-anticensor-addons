@@ -35,11 +35,25 @@ Windows, Spicetify, Spotify 1.2.x.
 
 ## Скриншоты
 
-![обводка Explicit и второй ползунок](docs/preview-work.png)
+**Очередь и отметки замен**
+
+![Очередь и отметки замен](docs/preview-queue.jpg)
 
 ![обводка на иконке Explicit](docs/preview-badge.png)
 
-![второй ползунок](docs/preview-volume.png)
+**Громкость и переключение EXPLT**
+
+![Громкость и переключение EXPLT](docs/preview-volume.png)
+
+**Недавно прослушано**
+
+![Отметки замен в истории прослушивания](docs/preview-history.png)
+
+**Нецензурированная и цензурированная версии**
+
+![Нецензурированная версия](docs/preview-explicit.png)
+
+![Цензурированная версия](docs/preview-clean.png)
 
 ## Установка
 
