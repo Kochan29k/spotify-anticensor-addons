@@ -151,15 +151,21 @@ $spotDir = if ($spot) { Split-Path -Parent $spot } else { Join-Path $env:APPDATA
 Set-Ini 'spotify_path' $spotDir
 Set-Ini 'prefs_path' (Join-Path $env:APPDATA 'Spotify\prefs')
 
-$want = @('AntiCensor.js', 'AntiCensorBadges.js', 'AntiCensorVolume.js')
+$want = @('AntiCensor.js')
 $current = @()
 if (Test-Path $ini) {
   $line = (Select-String -Path $ini -Pattern '^\s*extensions\s*=' | Select-Object -First 1).Line
   if ($line) { $current = ($line -replace '^\s*extensions\s*=', '').Split('|') | ForEach-Object { $_.Trim() } | Where-Object { $_ } }
 }
-$current = @($want + $current | Select-Object -Unique)
+$current = @($want + @($current | Where-Object { $_ -notin @('AntiCensorBadges.js', 'AntiCensorVolume.js') }) | Select-Object -Unique)
 Set-Ini 'extensions' ($current -join '|')
 Say "Расширения в конфиге: $($current -join '|')"
+
+# Старые аддоны больше не нужны: вся функциональность собирается в AntiCensor.js.
+foreach ($old in 'AntiCensorBadges.js', 'AntiCensorVolume.js') {
+  $oldPath = Join-Path $target $old
+  if (Test-Path $oldPath) { Remove-Item $oldPath -Force }
+}
 
 # --- файлы репозитория ---
 Say 'Скачиваю репозиторий…'
@@ -195,7 +201,7 @@ Say 'Готово.'
 Write-Host ''
 Write-Host 'Дальше: база замен обновляется сама при запуске Spotify, вручную ничего делать не нужно.'
 Write-Host "Обновить вручную: tools\refresh.ps1 в папке $dst."
-Write-Host 'Значки и ползунок появятся в плейлистах после перезапуска клиента.'
+Write-Host 'AntiCensor будет доступен после перезапуска клиента.'
 
 if (-not $NoLaunch) {
   if ($spot) { Start-Process $spot }

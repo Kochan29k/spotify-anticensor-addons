@@ -1,4 +1,4 @@
-# Пересборка индекса и патч AntiCensor.
+﻿# Пересборка индекса и патч AntiCensor.
 # Запуск: powershell -NoProfile -ExecutionPolicy Bypass -File tools/refresh.ps1 [-NoInstall] [-RepoUrl <url>]
 # -NoInstall — только собрать extensions/AntiCensor.js, не трогая Spicetify.
 # -RepoUrl — откуда клиенты берут обновления базы (для форков укажите свой).
@@ -17,20 +17,24 @@ $spicetify = "$env:LOCALAPPDATA\spicetify\spicetify.exe"
 $target = "$env:LOCALAPPDATA\spicetify\Extensions"
 
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'rebuild.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'Index rebuild failed' }
 $buildVer = (Get-Content (Join-Path $root 'data\index.json') -Raw | ConvertFrom-Json).v
 
 # индекс: {t, a, u}
 $rows = foreach ($x in (Get-Content $data -Raw | ConvertFrom-Json)) {
   $t = $x.t -replace '\\', '\\\\' -replace '"', '\"'
   $a = ($x.a | ForEach-Object { '"' + ($_ -replace '\\', '\\' -replace '"', '\"') + '"' }) -join ','
-  "{t:`"$t`",a:[$a],u:`"$($x.url)`"}"
+  "{id:`"$($x.id)`",t:`"$t`",a:[$a],u:`"$($x.url)`"}"
 }
 $index = 'var MI=[' + ($rows -join ',') + '];window.__AC_INDEX=MI;'
+$spotifyMatches = Get-Content (Join-Path $root 'data\spotify-matches.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$index += 'var SPOTIFY_MATCHES=' + (ConvertTo-Json -InputObject @($spotifyMatches) -Depth 5 -Compress) + ';'
+if ($rows.Count -lt 100) { throw "Refusing to build an unusually small index: $($rows.Count) entries" }
 "entries: $($rows.Count)"
 
-# свежий апстрим, чтобы не тащить старую копию
-Invoke-WebRequest 'https://raw.githubusercontent.com/vvertax/AntiCensor/main/dist/AntiCensor.js' -OutFile $ext -UseBasicParsing
-$js = [IO.File]::ReadAllText($ext)
+# Читаем апстрим в память: не перезаписываем рабочий файл при ошибке сборки.
+$upstream = Invoke-WebRequest 'https://raw.githubusercontent.com/vvertax/AntiCensor/main/dist/AntiCensor.js' -UseBasicParsing
+$js = $upstream.Content
 
 function Rep([string]$src, [string]$from, [string]$to) {
   if (-not $src.Contains($from)) { throw "pattern not found: $from" }
@@ -41,9 +45,7 @@ function Rep([string]$src, [string]$from, [string]$to) {
 $js = Rep $js 'D=1440*60*1e3;' ('D=1440*60*1e3;' + $index)
 
 # резервный поиск по названию и исполнителю
-$helper = @'
-var MT=new Map();for(const r of MI){const t=r.t;if(!MT.has(t))MT.set(t,[]);MT.get(t).push(r)}function NR(s){return (s||"").toLowerCase().replace(/\([^)]*\)|\[[^\]]*\]/g," ").replace(/\s+-\s+.*$/," ").replace(/[^\p{L}\p{Nd}]+/gu," ").replace(/\s+/g," ").trim()}function LA(it){if(!it)return null;const t=NR(it.name);if(!t)return null;const c=MT.get(t);if(!c)return null;const ar=(it.artists||[]).map(a=>NR(a&&a.name)).filter(Boolean);for(const r of c){if(!ar.length)return r.u;if(r.a.some(x=>ar.some(y=>y===x||y.includes(x)||x.includes(y))))return r.u}return null}function FI(){return LA(Spicetify.Player.data&&Spicetify.Player.data.item)}function FN(it){return LA(it)}
-'@
+$helper = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'index-runtime.js'), [Text.Encoding]::UTF8)
 $js = Rep $js '"use strict";(()=>{' '"use strict";(()=>{if(window.__AC_CORE)return;window.__AC_CORE=1;'
 $js = Rep $js 'var s=null,m=null;' ('var s=null,m=null;' + $helper)
 
@@ -52,7 +54,6 @@ $js = Rep $js 'var s=null,m=null;' ('var s=null,m=null;' + $helper)
 $upd = @'
 (function(){var C="ac_index_cache",M="ac_index_meta",TTL=36e5,U=window.__AC_DB||"__REPO__",P=U.replace(/^https:\/\/raw\.githubusercontent\.com\//,"").replace(/\/main$/,""),J="https://cdn.jsdelivr.net/gh/"+P+"@main",G="https://api.github.com/repos/"+P+"/contents/data/";function ap(a){MI=a.map(function(x){return{t:x.t,a:x.a,u:x.u||x.url}});MT.clear();for(const r of MI){const t=r.t;if(!MT.has(t))MT.set(t,[]);MT.get(t).push(r)}window.__AC_INDEX=MI}try{var c=JSON.parse(localStorage.getItem(C)||"null"),bv="__BUILD__",cv=c&&c.v?String(c.v):"",bt=parseInt(bv,10)||0,ct=parseInt(cv,10)||0;if(c&&Array.isArray(c.data)&&c.data.length&&ct>bt){ap(c.data);window.__AC_VER=cv}else{window.__AC_VER=bv;if(!c||cv!==bv)localStorage.setItem(C,JSON.stringify({v:bv,data:MI}))}}catch(e){}async function g(u){var r=await fetch(u,{cache:"no-store"});if(!r.ok)throw 0;return r.json()}async function man(){try{return await g(U+"/data/index.json?t="+Date.now())}catch(e){}try{return await g(J+"/data/index.json")}catch(e){}var j=await g(G+"index.json");return JSON.parse(atob((j.content||"").replace(/\s+/g,"")))}async function idx(){try{return await g(U+"/data/merged.json?t="+Date.now())}catch(e){}try{return await g(J+"/data/merged.json")}catch(e){}var j=await g(G+"merged.json");return JSON.parse(atob((j.content||"").replace(/\s+/g,"")))}async function run(){var m=null;try{m=JSON.parse(localStorage.getItem(M)||"null")}catch(e){}if(m&&m.ts&&Date.now()-m.ts<TTL&&m.v&&m.v===window.__AC_VER)return;try{var j=await man();if(!j||!j.v)return;var nv=parseInt(j.v,10)||0,cv=parseInt(window.__AC_VER,10)||0;if(nv<=cv)return;localStorage.setItem(M,JSON.stringify({v:j.v,ts:Date.now()}));if(j.v===window.__AC_VER)return;var d=await idx();if(!Array.isArray(d)||!d.length)return;ap(d);window.__AC_VER=j.v;localStorage.setItem(C,JSON.stringify({v:j.v,data:d}));console.info("[AntiCensor] база обновлена:",d.length)}catch(e){}}setTimeout(run,2500)})();
 '@
-$js = Rep $js 'function FN(it){return LA(it)}' ('function FN(it){return LA(it)}' + $upd.Replace('__REPO__', $RepoUrl).Replace('__BUILD__', $buildVer))
 $js = Rep $js 'let i=E(n,e);!i||i===m||' 'let i=E(n,e)||(w().has(n)?null:FN(t[0]));!i||i===m||'
 $js = Rep $js 'let i=E(n,e);if(i)try{' 'let i=E(n,e)||(w().has(n)?null:FI());if(i)try{'
 $js = Rep $js 'let i=M(n,e),o=prompt(' 'let i=M(n,e)||FI(),o=prompt('
@@ -115,7 +116,38 @@ function volTo(v,n){
   })(n);
 }
 var SWAP=null;
+var NO_SWAP_KEY="anticensor_no_replace";
+function noSwapTracks(){try{var data=JSON.parse(localStorage.getItem(NO_SWAP_KEY)||"[]");return new Set(Array.isArray(data)?data:[])}catch(e){return new Set()}}
+function isNoSwap(id){return !!id&&noSwapTracks().has(id)}
+function setNoSwap(id,disabled){
+  if(!id)return;
+  var tracks=noSwapTracks();
+  if(disabled)tracks.add(id);else tracks.delete(id);
+  try{localStorage.setItem(NO_SWAP_KEY,JSON.stringify([...tracks]))}catch(e){Spicetify.showNotification("Не удалось сохранить настройку трека");return}
+  if(v()===id){
+    if(disabled)release();
+    else {var url=swapUrl();if(url)x(url)}
+  }
+  paintTrackToggle();
+  window.dispatchEvent(new Event("anticensor:preference-changed"));
+  Spicetify.showNotification(disabled?"Для этого трека включён оригинал":"Автоматическая замена трека включена");
+}
 function swapUrl(){try{var id=v(),db=window.__AC_DB;return E(id,db)||(w().has(id)?null:FI())}catch(e){return null}}
+function paintTrackToggle(){
+  var id=v(),existing=document.getElementById("ac-track-toggle");
+  if(!id||!swapUrl()){if(existing)existing.remove();return}
+  var root=document.querySelector('[data-testid="now-playing-widget-v2"]')||document.querySelector('[data-testid="now-playing-widget"]')||document.querySelector('.main-nowPlayingWidget-container');
+  var like=root&&(root.querySelector('[data-testid="add-button"]')||root.querySelector('[data-testid="add-button-active"]')||root.querySelector('[data-testid="add-to-library-button"]')||root.querySelector('button[aria-checked]')||root.querySelector('button[aria-label*="библиотек"]')||root.querySelector('button[aria-label*="library"]'));
+  if(!like){if(existing)existing.remove();return}
+  var button=existing;
+  if(!button){button=document.createElement("button");button.id="ac-track-toggle";button.type="button";button.textContent="Ex";button.style.cssText="background:transparent;border:1.5px solid;border-radius:2px;font-size:10px;font-weight:700;line-height:14px;padding:0 3px;margin-inline-start:6px;cursor:pointer;flex:none";button.addEventListener("click",function(){var current=v();if(current)setNoSwap(current,!isNoSwap(current))})}
+  if(button.previousElementSibling!==like)like.insertAdjacentElement("afterend",button);
+  var disabled=isNoSwap(id);
+  button.dataset.disabled=disabled?"1":"0";
+  button.style.color=disabled?"#fff":"#e91429";
+  button.title=disabled?"Включить автоматическую замену этого трека":"Не заменять этот трек на нецензурную версию";
+  button.setAttribute("aria-label",button.title);button.setAttribute("aria-pressed",disabled?"true":"false");
+}
 function toggleSwap(){
   try{
     if(SES){release();Spicetify.showNotification&&Spicetify.showNotification("\u0412\u043a\u043b\u044e\u0447\u0435\u043d\u0430 \u0446\u0435\u043d\u0437\u0443\u0440\u043d\u0430\u044f \u0432\u0435\u0440\u0441\u0438\u044f");return}
@@ -202,6 +234,7 @@ function release(){
   var s0=SES;SES=null,J();
   document.body.classList.remove("anticensor-replaced");
   paintSwap();
+  paintTrackToggle();
   // после размьючивания переносим громкость замены на ценз, чтобы не было скачка
   if(s0&&!s0.userMuted&&u>0)volTo(u,10);
   enforce(GEN,10);OBS=isMuted();
@@ -254,6 +287,7 @@ setInterval(function(){
   if(SES&&!r){release();return}
   if(SES)paintRepIcon();
   paintSwap();
+  paintTrackToggle();
   if(SES&&isMuted()!==true&&Date.now()-LMUT>600)setNative(true);
   if(Date.now()-CTXAT>1800){CTXAT=Date.now();markContext()}
   if(SES&&(!S||!S.isConnected)&&document.querySelector('[data-testid="volume-bar"]'))_r(3);
@@ -285,8 +319,9 @@ $js = Rep $js 'i.type="range",i.min="0"' 'i.type="range",i.title="\u0413\u0440\u
 $js = Rep $js 'function _(){let e=document.querySelector(''[data-testid="volume-bar"]'');if(!e)return false;' 'function _(){let e=document.querySelector(''[data-testid="volume-bar"]'');if(!e)return false;e.classList.add("anticensor-replaced");document.body.classList.add("anticensor-replaced");paintRepIcon();paintSwap();'
 $js = Rep $js 'function J(){S?.remove(),S=null,p&&(p.style.visibility="",p=null)}' 'function J(){S?.remove(),S=null,p&&(p.style.visibility="",p=null);var e=document.querySelector(''[data-testid="volume-bar"]'');e&&e.classList.remove("anticensor-replaced");document.body.classList.remove("anticensor-replaced");restoreRepIcon()}'
 
-# новая сессия трека, база громкости не берётся из getVolume() при mute
-$js = Rep $js 'function x(e){g(),u=Spicetify.Player.getVolume(),_(),' 'function x(e){var g0;g(),g0=GEN,VGEN++,SES={userMuted:!!USER_MUTED,manual:!1,base:(u>0?u:(Spicetify.Player.getVolume()>0?Spicetify.Player.getVolume():.5))},SES.base>0||(SES.base=.5),SES.lastVol=SES.base,u=SES.base,_r(8),document.body.classList.add("anticensor-replaced"),'
+# новая сессия трека: при переходе с обычного трека сначала читаем
+# актуальную системную громкость, а не оставшееся значение прошлой замены
+$js = Rep $js 'function x(e){g(),u=Spicetify.Player.getVolume(),_(),' 'function x(e){var g0,nativeVol=0;try{nativeVol=Spicetify.Player.getVolume()}catch(err){}if(nativeVol>0)u=nativeVol;g(),g0=GEN,VGEN++,SES={userMuted:!!USER_MUTED,manual:!1,base:(u>0?u:(Spicetify.Player.getVolume()>0?Spicetify.Player.getVolume():.5))},SES.base>0||(SES.base=.5),SES.lastVol=SES.base,u=SES.base,_r(8),document.body.classList.add("anticensor-replaced"),'
 
 # переиспользовать предзагруз только если он ещё в документе
 $js = Rep $js 's&&m===e?(r=s,s=null,m=null)' 's&&m===e&&s.isConnected?(r=s,s=null,m=null)'
@@ -309,6 +344,9 @@ $js = Rep $js 'c=()=>{d=!1,clearInterval(n),r?.removeEventListener("ended",i),Sp
 
 # смена трека: убрать прошлое синхронно, сбросить предзагруз, отменяемый таймер, else release
 $js = Rep $js 'function V(e){return function(){c?.(),setTimeout(()=>{let n=v();if(!n)return;let i=E(n,e)||(w().has(n)?null:FI());if(i)try{x(i),Spicetify.showNotification(l.replaced)}catch(o){console.error("[AntiCensor] replaceAudio error:",o)}H(e)},300)}}' 'function V(e){return function(){g(),ST&&(clearTimeout(ST),ST=0),s&&(s.src="",s.remove(),s=null),m=null;var g0=GEN;ST=setTimeout(function(){if(g0!==GEN)return;let n=v();if(!n)return;let i=E(n,e)||(w().has(n)?null:FI());if(i)try{x(i),Spicetify.showNotification(l.replaced)}catch(o){console.error("[AntiCensor] replaceAudio error:",o)}else g();H(e)},300)}}'
+$js = Rep $js 'let i=E(n,e)||(w().has(n)?null:FI());if(i)try{x(i)' 'let i=isNoSwap(n)?null:(E(n,e)||(w().has(n)?null:FI()));if(i)try{x(i)'
+$js = Rep $js 'function B(e){new Spicetify.ContextMenu.Item' 'function B(e){new Spicetify.ContextMenu.Item("Не заменять на нецензурную версию",([t])=>{let id=f(t);if(id)setNoSwap(id,true)},([t])=>{let id=f(t);return !!id&&!isNoSwap(id)}).register();new Spicetify.ContextMenu.Item("Разрешить автоматическую замену",([t])=>{let id=f(t);if(id)setNoSwap(id,false)},([t])=>{let id=f(t);return !!id&&isNoSwap(id)}).register();new Spicetify.ContextMenu.Item'
+$js = Rep $js 'v()===n&&x(a)' 'v()===n&&!isNoSwap(n)&&x(a)'
 # кратко объясняем красную иконку в уведомлении
 $js = Rep $js 'Spicetify.showNotification(l.replaced)' 'Spicetify.showNotification(l.replaced+", \u0438\u043d\u0442\u0435\u0440\u0444\u0435\u0439\u0441 \u043e\u043a\u0440\u0430\u0448\u0438\u0432\u0430\u0435\u0442\u0441\u044f \u0432 \u043a\u0440\u0430\u0441\u043d\u044b\u0439 \u0442\u043e\u043b\u044c\u043a\u043e \u0434\u043b\u044f \u0442\u0430\u043a\u0438\u0445 \u0442\u0440\u0435\u043a\u043e\u0432")'
 
@@ -324,6 +362,9 @@ foreach ($need in 'function release(){', 'function nativeTarget(){', 'function e
   if (-not $js.Contains($need)) { throw "patch missing: $need" }
 }
 
+$badges = [IO.File]::ReadAllText((Join-Path $root 'extensions\AntiCensorBadges.js'), [Text.Encoding]::UTF8)
+$js += "`n" + $badges
+if ($js.Length -lt 100000 -or -not $js.Contains('window.__AC_INDEX=MI')) { throw 'Generated AntiCensor.js failed validation' }
 [IO.File]::WriteAllText($ext, $js, [Text.UTF8Encoding]::new($false))
 
 if ($NoInstall) { "done: $($rows.Count) entries (no install)"; return }
@@ -331,8 +372,5 @@ if (-not (Test-Path $spicetify)) { throw 'Spicetify not found' }
 
 New-Item -ItemType Directory -Force $target | Out-Null
 Copy-Item $ext (Join-Path $target 'AntiCensor.js') -Force
-foreach ($n in 'AntiCensorBadges.js', 'AntiCensorVolume.js') {
-  Copy-Item (Join-Path $root "extensions\$n") (Join-Path $target $n) -Force
-}
 & $spicetify --bypass-admin apply
 "done: $($rows.Count) entries"

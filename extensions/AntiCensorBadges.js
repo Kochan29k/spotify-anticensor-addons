@@ -18,6 +18,7 @@
   const ICON = "span[data-encore-id=\"tagIcon\"]";
 
   let byName = null;
+  let indexedList = null;
   let dbIds = null;
   let dbTs = 0;
   const idCache = new WeakMap();
@@ -33,13 +34,15 @@
   }
 
   function indexReady() {
-    if (byName) return true;
     const list = window.__AC_INDEX;
     if (!Array.isArray(list) || !list.length) return false;
+    if (byName && indexedList === list) return true;
+    indexedList = list;
     byName = new Map();
     for (const r of list) {
-      if (!byName.has(r.t)) byName.set(r.t, []);
-      byName.get(r.t).push(r);
+      const title = norm(r.t);
+      if (!byName.has(title)) byName.set(title, []);
+      byName.get(title).push(r);
     }
     return true;
   }
@@ -92,13 +95,14 @@
 
   function hasReplacement(id, title, artists) {
     if (id && dbReady().has(id)) return true;
+    if (typeof window.__AC_LOOKUP === "function") return !!window.__AC_LOOKUP(id, title, artists);
     if (!indexReady()) return false;
     const t = norm(title);
     if (!t) return false;
     const hits = byName.get(t);
     if (!hits) return false;
     if (!artists.length) return true;
-    return hits.some((r) => r.a.some((a) => artists.some((x) => x === a || x.includes(a) || a.includes(x))));
+    return hits.some((r) => r.a.some((a) => artists.some((x) => x === norm(a))));
   }
 
   function style() {
@@ -214,7 +218,7 @@ ${ICON}.${BADGE}{outline:2px solid #e91429 !important;outline-offset:1px;border-
       if (e.children.length === 0 && (e.textContent || "").trim() === title) { titleEl = e; break; }
     }
     if (!titleEl) { if (old) old.remove(); return; }
-    if (old && old.parentElement === scope && old.previousElementSibling === titleEl) return;
+    if (old && old.parentElement === titleEl.parentElement && old.previousElementSibling === titleEl) return;
     if (old) old.remove();
     const badge = document.createElement("span");
     badge.id = "ac-np-badge";
@@ -255,6 +259,7 @@ ${ICON}.${BADGE}{outline:2px solid #e91429 !important;outline-offset:1px;border-
   function start() {
     style();
     scan(document);
+    window.addEventListener("anticensor:index-changed", () => scan(document));
     const queue = [];
     new MutationObserver((records) => {
       for (const r of records) {

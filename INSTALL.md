@@ -12,7 +12,7 @@
 
 - ставит обычный Spotify с `download.scdn.co` (или через winget), версию из Microsoft Store удаляет — Spicetify её не поддерживает;
 - ставит Spicetify с официального установщика (резерв — winget);
-- бэкапит конфиг и прописывает `spotify_path`, `prefs_path` и `extensions`;
+- бэкапит конфиг, прописывает `spotify_path`, `prefs_path` и `extensions`, удаляет из конфигурации и каталога старые отдельные `AntiCensorBadges.js` и `AntiCensorVolume.js`;
 - качает репозиторий в `%LOCALAPPDATA%\AntiCensorAddons`, собирает свежий индекс, копирует расширения;
 - выполняет `spicetify apply` и запускает Spotify.
 
@@ -45,8 +45,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\refresh.ps1
 
 1. скачивает манифесты баз и собирает `data/merged.json` + `data/index.json`;
 2. скачивает актуальный AntiCensor, вшивает индекс, добавляет автообновление базы и убирает обнуление громкости;
-3. копирует `AntiCensor.js`, `AntiCensorBadges.js`, `AntiCensorVolume.js` в `%LOCALAPPDATA%\spicetify\Extensions`;
-4. вызывает `spicetify apply`.
+3. проверяет, что индекс не пустой и расширение собрано полностью;`n4. копирует `AntiCensor.js` в `%LOCALAPPDATA%\spicetify\Extensions`;
+5. вызывает `spicetify apply`.
 
 Только пересобрать индекс без установки:
 
@@ -59,10 +59,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\refresh.ps1 -NoInstall
 В `%APPDATA%\spicetify\config-xpui.ini`:
 
 ```ini
-extensions = AntiCensor.js|AntiCensorBadges.js|AntiCensorVolume.js
+extensions = AntiCensor.js
 ```
 
-Файлы разделяются вертикальной чертой. Если строка уже есть, добавьте недостающие имена.
+Файлы разделяются вертикальной чертой. Сохраните другие свои расширения. При ручной установке уберите из строки старые `AntiCensorBadges.js` и `AntiCensorVolume.js`.
+
+Если старые Badges и Volume были установлены через Marketplace, удалите их отдельно или установите только объединённый AntiCensor.
 
 ### 5. Перезапуск
 
@@ -71,9 +73,8 @@ extensions = AntiCensor.js|AntiCensorBadges.js|AntiCensorVolume.js
 ## Проверка
 
 - В плейлисте у треков с заменой появляется красная обводка Explicit.
-- При запуске такого трека под основным ползунком появляется второй, а оригинал замолкает.
-- Кнопка-динамик слева от второго ползунка возвращает звук оригинала.
-- На треке без замены второго ползунка нет, звук обычный.
+- При запуске такого трека оригинал замолкает, а штатный ползунок управляет громкостью замены.
+- Кнопка EXPLT переключает версию трека.`n- При быстром переходе между треками предыдущая замена останавливается, а громкость и mute возвращаются к состоянию Spotify.
 
 ## Обновление базы
 
@@ -85,13 +86,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\refresh.ps1
 
 ## Откат
 
-Удалите три файла из `%LOCALAPPDATA%\spicetify\Extensions`, уберите их из `extensions` в конфиге и выполните `spicetify apply`. Вернуть конфиг из бэкапа: `config-xpui.ini.bak-installer`.
+Удалите `AntiCensor.js` из `%LOCALAPPDATA%\spicetify\Extensions`, уберите его из `extensions` в конфиге и выполните `spicetify apply`. Вернуть конфиг из бэкапа: `config-xpui.ini.bak-installer`.
 
 ## Если что-то сломалось
 
 - Значков нет: проверьте `window.__AC_INDEX.length` в консоли клиента (DevTools через `--remote-debugging-port=9222`). Ноль — индекс не вшился, повторите `refresh.ps1`.
-- Ползунок не появляется: в текущем клиенте мог смениться `[data-testid="volume-bar"]`, правьте селектор в `extensions/AntiCensorVolume.js`.
-- Звук не вернулся: нажмите штатный динамик или кнопку слева от второго ползунка; состояние восстановится на следующем треке в любом случае.
+- Если громкость или звук работают некорректно, проверьте версию Spotify и сообщите о проблеме в issues.
 - «Spicetify не видит Spotify»: если стоит версия из Microsoft Store, удалите её и поставьте с spotify.com.
 
 Не помогло — напишите в [Telegram](https://t.me/Kochan29k) или в [issues](https://github.com/Kochan29k/spotify-anticensor-addons/issues) с версией Spotify и текстом ошибки.

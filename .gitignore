@@ -5,3 +5,11 @@ Themes/
 # сборка
 *.log
 .tmp/
+
+# локальные учётные данные и результаты проверки Spotify
+.env
+data/spotify-auto-matches.json
+data/spotify-auto-parallel/
+data/spotify-manual-review-queue.json
+data/spotify-match-conflicts-*.json
+data/spotify-matches.json.backup-*
