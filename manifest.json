@@ -1,7 +1,7 @@
 [
   {
     "name": "AntiCensor — замена цензуры",
-    "description": "Заменяет треки версиями без цензуры, отмечает доступные замены и управляет громкостью через штатный регулятор Spotify.",
+    "description": "Заменяет треки версиями без цензуры, отмечает замены и помогает настроить громкость с помощью RMS.",
     "preview": "docs/preview-work.png",
     "main": "extensions/AntiCensor.js",
     "readme": "docs/readme-anticensor.md",

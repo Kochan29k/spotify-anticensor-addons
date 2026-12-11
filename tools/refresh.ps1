@@ -98,9 +98,54 @@ function restoreRepIcon(){
   mb.title=mb.getAttribute("data-ac-title")||"",mb.removeAttribute("data-ac-title");
 }
 function repGrad(a){return "linear-gradient(to right,#e91429 0%,#e91429 "+(a*100)+"%,rgba(233,20,41,.25) "+(a*100)+"%,rgba(233,20,41,.25) 100%)"}
+function volTrace(type,value,position){try{if(localStorage.getItem("ac_volume_trace_enabled")!=="1")return;var rows=JSON.parse(localStorage.getItem("ac_volume_trace")||"[]");rows.push({time:new Date().toISOString(),type:type,id:v(),native:(function(){try{return Spicetify.Player.getVolume()}catch(e){return null}})(),base:u,replacement:r?r.volume:null,muted:r?!!r.muted:null,value:value,position:position||null});if(rows.length>1000)rows.splice(0,rows.length-1000);localStorage.setItem("ac_volume_trace",JSON.stringify(rows))}catch(e){}}
+window.__AC_VOLUME_TRACE={enable:function(){localStorage.setItem("ac_volume_trace_enabled","1");localStorage.removeItem("ac_volume_trace");console.info("[AntiCensor] volume trace enabled")},disable:function(){localStorage.setItem("ac_volume_trace_enabled","0");console.info("[AntiCensor] volume trace disabled")},clear:function(){localStorage.removeItem("ac_volume_trace");console.info("[AntiCensor] volume trace cleared")},read:function(){return JSON.parse(localStorage.getItem("ac_volume_trace")||"[]")},export:function(){var text=JSON.stringify(this.read(),null,2);console.log(text);return text}};
 function repRange(){return S?S.querySelector('input[type="range"]'):null}
-function repPaint(a){var el=repRange();if(el){el.value=String(a);el.style.background=repGrad(a)}}
-function repSet(a){a=Math.max(0,Math.min(1,a));u=a;if(r)r.volume=a;if(a>0)localStorage.setItem("ac_vol_base",String(a));repPaint(a)}
+function repPaint(a){var el=repRange();if(el){el.value=String(a);el.style.background=repGrad(a)}paintVolumePercent()}
+function ensureNativeVolumeSlider(){
+  var bar=document.querySelector('[data-testid="volume-bar"]');if(!bar||SES)return;
+  if(!document.getElementById("anticensor-native-vol-style")){var st=document.createElement("style");st.id="anticensor-native-vol-style";st.textContent='#anticensor-native-volume input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:12px;height:12px;border-radius:50%;background:#fff;cursor:pointer}#anticensor-native-volume input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radius:50%;background:#fff;cursor:pointer}';document.head.appendChild(st)}
+  bar.style.flex="0 0 211px";bar.style.width="211px";bar.style.minWidth="211px";
+  var wrapper=bar.querySelector("#anticensor-native-volume");
+  var native=bar.querySelector(":scope > div:not(#anticensor-native-volume):not(#anticensor-volume)");
+  if(native){native.setAttribute("data-ac-native-hidden","1");native.style.display="none"}
+  if(wrapper){var slider=wrapper.querySelector('input[type="range"]');if(slider&&document.activeElement!==slider){var level=Math.max(0,Math.min(1,Number(Spicetify.Player.getVolume())||0));slider.value=String(level);slider.style.background="linear-gradient(to right,#fff 0%,#fff "+(level*100)+"%,rgba(255,255,255,.3) "+(level*100)+"%,rgba(255,255,255,.3) 100%)"}return}
+  var value=Math.max(0,Math.min(1,Number(Spicetify.Player.getVolume())||0));
+  wrapper=document.createElement("div");wrapper.id="anticensor-native-volume";wrapper.style.cssText="flex:1 1 0%;display:flex;align-items:center;min-width:0;width:100%";
+  var i=document.createElement("input");i.type="range";i.min="0";i.max="1";i.step="0.01";i.value=String(value);i.setAttribute("data-ac-native-slider","");i.setAttribute("aria-label","Громкость оригинального трека");i.style.cssText="-webkit-appearance:none;appearance:none;flex:1;width:100%;min-width:0;height:4px;border-radius:2px;outline:none;cursor:pointer;margin:0;background:linear-gradient(to right,#fff 0%,#fff "+(value*100)+"%,rgba(255,255,255,.3) "+(value*100)+"%,rgba(255,255,255,.3) 100%);";
+  i.addEventListener("input",function(){var a=Math.max(0,Math.min(1,parseFloat(i.value)||0));try{Spicetify.Player.setVolume(a)}catch(e){}i.style.background="linear-gradient(to right,#fff 0%,#fff "+(a*100)+"%,rgba(255,255,255,.3) "+(a*100)+"%,rgba(255,255,255,.3) 100%)";paintVolumePercent()});
+  wrapper.appendChild(i);bar.appendChild(wrapper);
+  var label=bar.querySelector("[data-ac-native-percent]");if(label)bar.appendChild(label);
+}
+function volumePercent(value){var n=Number(value);return isFinite(n)?Math.round(Math.max(0,Math.min(1,n))*100)+"%":"—"}
+function paintVolumePercent(){var bar=document.querySelector('[data-testid="volume-bar"]');if(!bar)return;var label=bar.querySelector("[data-ac-native-percent]");if(!SES){bar.style.flex="0 0 211px";bar.style.width="211px";bar.style.minWidth="211px";if(!label){label=document.createElement("span");label.setAttribute("data-ac-native-percent","");label.style.cssText="display:inline-flex;align-items:center;justify-content:flex-end;flex:none;margin-left:8px;width:42px;height:20px;color:#fff;font-size:14px;font-weight:700;line-height:20px;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap;position:relative;z-index:5";bar.appendChild(label)}label.textContent=volumePercent(Spicetify.Player.getVolume())}else if(label)label.remove();var replacement=repRange(),rlabel=bar.querySelector("[data-ac-replacement-percent]");if(replacement){if(!rlabel){rlabel=document.createElement("span");rlabel.setAttribute("data-ac-replacement-percent","");rlabel.style.cssText="display:inline-flex;align-items:center;justify-content:flex-end;flex:none;margin-left:8px;width:42px;height:20px;color:#e91429;font-size:14px;font-weight:700;line-height:20px;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap;position:relative;z-index:5";var rhost=document.getElementById("anticensor-volume")||bar;rhost.appendChild(rlabel)}rlabel.textContent=volumePercent(replacement.value)}else if(rlabel)rlabel.remove()}
+window.__AC_VOLUME_UI=function(){var b=document.querySelector('[data-testid="volume-bar"]');return{bar:!!b,session:!!SES,containers:document.querySelectorAll("#anticensor-volume").length,nativeLabels:document.querySelectorAll("[data-ac-native-percent]").length,replacementLabels:document.querySelectorAll("[data-ac-replacement-percent]").length,inputs:b?b.querySelectorAll('input[type="range"]').length:0,volume:(function(){try{return Spicetify.Player.getVolume()}catch(e){return null}})()}}
+function repSet(a){a=Math.max(0,Math.min(1,a));u=a;if(r)setRepAudioVolume(a);if(a>0)localStorage.setItem("ac_vol_base",String(a));repPaint(a);paintVolumePercent();volTrace("replacement-slider",a)}
+var RMS_KEY="anticensor_rms_settings";
+function rmsData(){try{var d=JSON.parse(localStorage.getItem(RMS_KEY)||"{}");return d&&typeof d==="object"?d:{}}catch(e){return {}}}
+function rmsGlobal(){var d=rmsData(),v=parseFloat(d.global);return isFinite(v)?Math.max(-12,Math.min(12,v)):0}
+function rmsTrack(id){var d=rmsData(),v=parseFloat(id&&d.tracks&&d.tracks[id]);return isFinite(v)?Math.max(-12,Math.min(12,v)):0}
+function rmsSave(global,id,value){var d=rmsData();d.global=Math.max(-12,Math.min(12,parseFloat(global)||0));d.tracks=d.tracks||{};if(id)d.tracks[id]=Math.max(-12,Math.min(12,parseFloat(value)||0));try{localStorage.setItem(RMS_KEY,JSON.stringify(d))}catch(e){}}
+function rmsMultiplier(id){return Math.pow(10,(rmsGlobal()+rmsTrack(id))/20)}
+// Empirical attenuation measured from loopback recordings at 25%, 75% and 100%.
+function replacementAttenuationDb(value){
+  var x=Math.max(0,Math.min(1,Number(value)||0));
+  var points=[[0,0],[.25,-13.42],[.75,-7.51],[1,0]];
+  for(var i=1;i<points.length;i++)if(x<=points[i][0]){
+    var a=points[i-1],b=points[i],t=(x-a[0])/(b[0]-a[0]);
+    return a[1]+(b[1]-a[1])*t;
+  }
+  return 0;
+}
+function setRepAudioVolume(value){if(r){var level=Math.max(0,Math.min(1,Number(value)||0));var gain=Math.pow(10,replacementAttenuationDb(level)/20);r.volume=Math.max(0,Math.min(1,level*level*gain*rmsMultiplier(v())))}volTrace("replacement-applied",value)}
+function rmsApply(){if(r)setRepAudioVolume(u);paintRms()}
+function rmsLabel(value){return (value>0?"+":"")+value.toFixed(1)+" dB"}
+function rmsPopup(){return document.getElementById("ac-rms-popup")}
+function rmsPaintValues(){var p=rmsPopup(),id=v(),playing=false;try{playing=!!Spicetify.Player.isPlaying()}catch(e){}if(!p)return;var g=p.querySelector("[data-rms-global]"),t=p.querySelector("[data-rms-track]"),gv=p.querySelector("[data-rms-global-value]"),tv=p.querySelector("[data-rms-track-value]");if(g){g.value=String(rmsGlobal());if(gv)gv.value=rmsGlobal().toFixed(1)}if(t){var enabled=!!(playing&&id&&swapUrl()&&SES);t.disabled=!enabled;t.value=String(rmsTrack(id));if(tv){tv.disabled=!enabled;tv.value=enabled?rmsTrack(id).toFixed(1):""}}}
+function rmsClose(){var p=rmsPopup();if(p)p.remove()}
+function rmsOpen(){var old=rmsPopup();if(old){old.remove();return}var b=document.getElementById("ac-rms");if(!b)return;var p=document.createElement("div");p.id="ac-rms-popup";p.style.cssText="position:fixed;z-index:10000;width:280px;padding:16px;background:#282828;color:#fff;border-radius:8px;box-shadow:0 8px 24px #000b;font:12px SpotifyCircular,Arial,sans-serif;box-sizing:border-box";p.innerHTML='<div style="font-size:14px;font-weight:700;line-height:20px;margin-bottom:12px">Нормализация громкости</div><label style="display:block;color:#fff;font-weight:700;margin:9px 0 6px">Общая для замен</label><div style="display:flex;align-items:center;gap:8px"><input data-rms-global type="range" min="-12" max="12" step="0.1" style="flex:1;accent-color:#1ed760"><input data-rms-global-value type="number" min="-12" max="12" step="0.1" style="width:58px;background:#3e3e3e;border:1px solid #777;border-radius:3px;color:#fff;padding:3px;text-align:right"><span>dB</span></div><button data-rms-reset-global type="button" style="margin-top:7px;border:0;border-radius:4px;padding:5px 9px;background:#535353;color:#fff;font:inherit;cursor:pointer">Reset</button><label style="display:block;color:#fff;font-weight:700;margin:14px 0 6px">Текущий трек</label><div style="display:flex;align-items:center;gap:8px"><input data-rms-track type="range" min="-12" max="12" step="0.1" style="flex:1;accent-color:#1ed760"><input data-rms-track-value type="number" min="-12" max="12" step="0.1" style="width:58px;background:#3e3e3e;border:1px solid #777;border-radius:3px;color:#fff;padding:3px;text-align:right"><span>dB</span></div><button data-rms-reset-track type="button" style="margin-top:7px;border:0;border-radius:4px;padding:5px 9px;background:#535353;color:#fff;font:inherit;cursor:pointer">Reset</button><div style="margin-top:12px;color:#b3b3b3;line-height:16px">0 dB — без изменения<br>Диапазон: −12…+12 dB</div>';document.body.appendChild(p);var box=b.getBoundingClientRect(),width=280,left=Math.max(8,Math.min(window.innerWidth-width-8,box.left+box.width/2-width/2));p.style.left=left+"px";p.style.bottom=Math.max(8,window.innerHeight-box.top+8)+"px";var g=p.querySelector("[data-rms-global]"),t=p.querySelector("[data-rms-track]"),gv=p.querySelector("[data-rms-global-value]"),tv=p.querySelector("[data-rms-track-value]");g.addEventListener("input",function(){rmsSave(g.value,v(),rmsTrack(v()));rmsApply()});gv.addEventListener("change",function(){var n=Math.max(-12,Math.min(12,parseFloat(gv.value)||0));rmsSave(n,v(),rmsTrack(v()));rmsApply()});t.addEventListener("input",function(){rmsSave(rmsGlobal(),v(),t.value);rmsApply()});tv.addEventListener("change",function(){var n=Math.max(-12,Math.min(12,parseFloat(tv.value)||0));rmsSave(rmsGlobal(),v(),n);rmsApply()});p.querySelector("[data-rms-reset-global]").addEventListener("click",function(){rmsSave(0,v(),rmsTrack(v()));rmsApply()});p.querySelector("[data-rms-reset-track]").addEventListener("click",function(){rmsSave(rmsGlobal(),v(),0);rmsApply()});rmsPaintValues()}
+function paintRms(){var b=document.getElementById("ac-rms");if(!b)return;var id=v(),playing=false;try{playing=!!Spicetify.Player.isPlaying()}catch(e){}var available=!!(playing&&id&&swapUrl()),active=!!SES;b.dataset.available=available?"1":"0";b.dataset.active=active?"1":"0";b.style.color=available?"#1ed760":"#777";b.style.borderColor=available?"#1ed760":"#555";b.title="Нормализация громкости заменённых треков";b.setAttribute("aria-label",b.title);rmsPaintValues()}
+function makeRms(){if(document.getElementById("ac-rms"))return document.getElementById("ac-rms");var b=document.createElement("button");b.id="ac-rms";b.type="button";b.textContent="RMS";b.style.cssText="background:transparent;border:1.5px solid #1ed760;border-radius:4px;color:#1ed760;font-size:10px;font-weight:700;line-height:32px;font-family:inherit;height:32px;min-width:44px;padding:0 6px;margin:0 4px;cursor:pointer;letter-spacing:.4px;display:inline-flex;align-items:center;justify-content:center;flex:none";b.addEventListener("click",function(e){e.preventDefault();e.stopPropagation();rmsOpen()});return b}
 var VGEN=0;
 // после снятия mute доводим штатную громкость до уровня замены
 function volTo(v,n){
@@ -162,11 +207,13 @@ function makeSwap(){
   var sh=document.querySelector('[data-testid="control-button-shuffle"]');
   if(!sh){var rp=document.querySelector('[data-testid="control-button-repeat"]');sh=rp&&rp.parentElement&&rp.parentElement.firstElementChild}
   if(!sh||!sh.parentElement)return null;
-  var b=document.createElement("button");
+   var b=document.createElement("button");
   b.id="ac-swap";b.type="button";b.textContent="EXPLT";
   b.addEventListener("click",function(e){e.preventDefault();e.stopPropagation();toggleSwap()});
-  sh.parentElement.insertBefore(b,sh);
-  SWAP=b;return b;
+   var play=document.querySelector('[data-testid="control-button-playpause"]');
+   var host=(play&&play.parentElement)||sh.parentElement;
+   var rms=makeRms();host.insertBefore(rms,play||sh);host.insertBefore(b,play?play.nextSibling:sh);
+   SWAP=b;return b;
 }
 function paintSwap(){
   var b=SWAP&&SWAP.isConnected?SWAP:makeSwap();
@@ -174,8 +221,9 @@ function paintSwap(){
   var on=!!SES;
   b.dataset.on=on?"1":"0";
   var t=on?"\u0412\u0435\u0440\u043d\u0443\u0442\u044c \u0446\u0435\u043d\u0437\u0443\u0440\u043d\u0443\u044e \u0432\u0435\u0440\u0441\u0438\u044e":"\u0412\u043a\u043b\u044e\u0447\u0438\u0442\u044c \u0432\u0435\u0440\u0441\u0438\u044e \u0431\u0435\u0437 \u0446\u0435\u043d\u0437\u0443\u0440\u044b";
-  b.title=t;b.setAttribute("aria-label",t);
-}
+   b.title=t;b.setAttribute("aria-label",t);
+   paintRms();
+ }
 var CTXAT=0;
 // помечаем строку текущего плейлиста/альбома в библиотеке: держится и на паузе
 function markContext(){
@@ -242,10 +290,13 @@ function release(){
 document.addEventListener("input",function(e){
   var t=e.target;
   if(!t||!t.matches||!t.matches('[data-testid="volume-bar"] input[type="range"]'))return;
+  if(S&&S.contains(t))return;
   var v0=parseFloat(t.value);
+  setTimeout(function(){volTrace("native-slider-settled",v0)},200);
   if(!(v0>0))return;
   u=v0,localStorage.setItem("ac_vol_base",String(v0));
-  if(SES){SES.base=v0,r&&(r.volume=v0)}
+  if(SES){SES.base=v0,setRepAudioVolume(v0)}
+  paintVolumePercent();
   if(USER_MUTED){
     USER_MUTED=false;
     if(SES){SES.userMuted=false,r&&(r.muted=false)}
@@ -253,6 +304,24 @@ document.addEventListener("input",function(e){
     enforce(GEN,6);
   }
 },true);
+var volumePointer=null;
+document.addEventListener("pointerdown",function(e){
+  if(localStorage.getItem("ac_volume_trace_enabled")!=="1")return;
+  var target=e.target,bar=target&&target.closest&&target.closest('[data-testid="volume-bar"]');
+  if(!bar)return;
+  var replacement=!!(S&&S.contains(target));
+  var slider=replacement?repRange():(target.closest('[role="slider"],input[type="range"], [data-testid="volume-bar-slider"]')||bar.querySelector('[role="slider"],input[type="range"], [data-testid="volume-bar-slider"]'));
+  if(!slider||!slider.getBoundingClientRect)return;
+  var box=slider.getBoundingClientRect();
+  if(box.width>0)volumePointer={id:e.pointerId,track:v(),replacement:replacement,left:box.left,width:box.width,slider:slider};
+},true);
+document.addEventListener("pointerup",function(e){
+  var p=volumePointer;volumePointer=null;
+  if(!p||p.id!==e.pointerId)return;
+  var position={left:p.left,width:p.width,clientX:e.clientX,ratio:Math.max(0,Math.min(1,(e.clientX-p.left)/p.width)),role:p.slider.getAttribute("role"),tag:p.slider.tagName,ariaValue:p.slider.getAttribute("aria-valuenow"),inputValue:p.slider.value||null};
+  setTimeout(function(){if(v()===p.track)volTrace(p.replacement?"replacement-pointer-settled":"native-pointer-settled",null,position)},300);
+},true);
+document.addEventListener("pointercancel",function(){volumePointer=null},true);
 document.addEventListener("click",function(e){
   var b=e.target&&e.target.closest&&e.target.closest('[data-testid="volume-bar-toggle-mute-button"]');
   if(!b)return;
@@ -285,7 +354,10 @@ document.addEventListener("click",function(e){
 setInterval(function(){
   OBS=isMuted();
   if(SES&&!r){release();return}
-  if(SES)paintRepIcon();
+   if(SES)paintRepIcon();
+   paintRms();
+   if(!SES)ensureNativeVolumeSlider();
+   paintVolumePercent();
   paintSwap();
   paintTrackToggle();
   if(SES&&isMuted()!==true&&Date.now()-LMUT>600)setNative(true);
@@ -307,8 +379,10 @@ $js = Rep $js 'var s=null,m=null;' ('var s=null,m=null;' + $life)
 $js = Rep $js 'function g(){r&&(r.pause(),r.src="",r.remove(),r=null,d=!1,c=null,J())}' 'function g(){release()}'
 $js = Rep $js 'var d=!1,c=null,r=null,u=1;' 'var d=!1,c=null,r=null,u=(function(){try{var v=Spicetify.Player.getVolume();if(v>0)return v}catch(e){}return parseFloat(localStorage.getItem("ac_vol_base")||"")||.5})();'
 $js = Rep $js 'document.querySelector(''.volume-bar[data-testid="volume-bar"]'')' 'document.querySelector(''[data-testid="volume-bar"]'')'
-$js = Rep $js 'function _(){let e=document.querySelector(''[data-testid="volume-bar"]'');if(!e)return;let t=e.querySelector(":scope > *:not(button)");if(!t)return;' 'function _(){let e=document.querySelector(''[data-testid="volume-bar"]'');if(!e)return false;let t=e.querySelector(":scope > *:not(button)");if(!t)return false;'
+$js = Rep $js 'function _(){let e=document.querySelector(''[data-testid="volume-bar"]'');if(!e)return;let t=e.querySelector(":scope > *:not(button)");if(!t)return;' 'function _(){let e=document.querySelector(''[data-testid="volume-bar"]'');if(!e)return false;document.querySelectorAll("#anticensor-volume,#anticensor-native-volume").forEach(function(x){x.remove()});S=null;let t=e.querySelector(":scope > div:not(#anticensor-volume):not(#anticensor-native-volume)");if(!t)return false;'
 $js = Rep $js 'e.appendChild(o),S=o}' 'e.appendChild(o),S=o;return true}function _r(n){if(!SES)return;if(_())return;n>0&&setTimeout(function(){SES&&_r(n-1)},300)}'
+$js = Rep $js 'let o=document.createElement("div");o.id="anticensor-volume"' 'document.querySelectorAll("#anticensor-volume").forEach(function(x){x.remove()});S=null;let o=document.createElement("div");o.id="anticensor-volume"'
+$js = Rep $js 'p=t,t.style.visibility="hidden"' 'p=t,t.style.visibility="hidden",t.setAttribute("data-ac-native-hidden","1"),t.style.display="none"'
 
 # красная шкала замены: цвет, подпись, красная иконка
 $js = Rep $js 'let n=a=>`linear-gradient(to right,#fff 0%,#fff ${a*100}%,rgba(255,255,255,.3) ${a*100}%,rgba(255,255,255,.3) 100%)`' 'let n=repGrad'
@@ -317,7 +391,7 @@ $js = Rep $js 'background:${n(u)};' 'background:${n(i.value)};'
 $js = Rep $js 'i.addEventListener("input",()=>{let a=parseFloat(i.value);r&&(r.volume=a),u=a,i.style.background=n(a)})' 'i.addEventListener("input",()=>{let a=parseFloat(i.value);if(a>0&&SES&&SES.userMuted){USER_MUTED=false,SES.userMuted=false,r&&(r.muted=false),paintRepIcon()}repSet(a)})'
 $js = Rep $js 'i.type="range",i.min="0"' 'i.type="range",i.title="\u0413\u0440\u043e\u043c\u043a\u043e\u0441\u0442\u044c \u043d\u0435 \u0446\u0435\u043d\u0437\u0443\u0440\u0438\u0440\u043e\u0432\u0430\u043d\u043d\u043e\u0433\u043e \u0442\u0440\u0435\u043a\u0430",i.setAttribute("aria-label","\u0413\u0440\u043e\u043c\u043a\u043e\u0441\u0442\u044c \u043d\u0435 \u0446\u0435\u043d\u0437\u0443\u0440\u0438\u0440\u043e\u0432\u0430\u043d\u043d\u043e\u0433\u043e \u0442\u0440\u0435\u043a\u0430"),i.min="0"'
 $js = Rep $js 'function _(){let e=document.querySelector(''[data-testid="volume-bar"]'');if(!e)return false;' 'function _(){let e=document.querySelector(''[data-testid="volume-bar"]'');if(!e)return false;e.classList.add("anticensor-replaced");document.body.classList.add("anticensor-replaced");paintRepIcon();paintSwap();'
-$js = Rep $js 'function J(){S?.remove(),S=null,p&&(p.style.visibility="",p=null)}' 'function J(){S?.remove(),S=null,p&&(p.style.visibility="",p=null);var e=document.querySelector(''[data-testid="volume-bar"]'');e&&e.classList.remove("anticensor-replaced");document.body.classList.remove("anticensor-replaced");restoreRepIcon()}'
+$js = Rep $js 'function J(){S?.remove(),S=null,p&&(p.style.visibility="",p=null)}' 'function J(){document.querySelectorAll("#anticensor-volume").forEach(function(x){x.remove()});document.querySelectorAll("[data-ac-native-hidden]").forEach(function(x){x.style.visibility="";x.style.display="";x.removeAttribute("data-ac-native-hidden")});var st=document.getElementById("anticensor-native-vol-style");if(st)st.remove();S=null;p&&(p.style.visibility="",p=null);var e=document.querySelector(''[data-testid="volume-bar"]'');e&&e.classList.remove("anticensor-replaced");document.body.classList.remove("anticensor-replaced");restoreRepIcon();paintVolumePercent()}'
 
 # новая сессия трека: при переходе с обычного трека сначала читаем
 # актуальную системную громкость, а не оставшееся значение прошлой замены
@@ -328,7 +402,7 @@ $js = Rep $js 's&&m===e?(r=s,s=null,m=null)' 's&&m===e&&s.isConnected?(r=s,s=nul
 
 # пометить замену и заглушить оригинал до play()
 $js = Rep $js 'r.src=e,r.style.display="none",document.body.appendChild(r)' 'r.src=e,r.style.display="none",r.setAttribute("data-ac-replacement","1"),document.body.appendChild(r)'
-$js = Rep $js 'r.volume=u,d=!0;' 'r.volume=u,r.muted=!!USER_MUTED,d=!0,enforce(GEN,8);repPaint(SES.userMuted?0:u);'
+$js = Rep $js 'r.volume=u,d=!0;' 'setRepAudioVolume(u),r.muted=!!USER_MUTED,d=!0,enforce(GEN,8);repPaint(SES.userMuted?0:u);'
 
 # поздний canplay старого поколения не играет; пауза пользователя не перебивается
 $js = Rep $js 'let t=()=>{r&&(r.currentTime=' 'let t=()=>{if(g0!==GEN||!r)return;r.currentTime='
@@ -345,6 +419,7 @@ $js = Rep $js 'c=()=>{d=!1,clearInterval(n),r?.removeEventListener("ended",i),Sp
 # смена трека: убрать прошлое синхронно, сбросить предзагруз, отменяемый таймер, else release
 $js = Rep $js 'function V(e){return function(){c?.(),setTimeout(()=>{let n=v();if(!n)return;let i=E(n,e)||(w().has(n)?null:FI());if(i)try{x(i),Spicetify.showNotification(l.replaced)}catch(o){console.error("[AntiCensor] replaceAudio error:",o)}H(e)},300)}}' 'function V(e){return function(){g(),ST&&(clearTimeout(ST),ST=0),s&&(s.src="",s.remove(),s=null),m=null;var g0=GEN;ST=setTimeout(function(){if(g0!==GEN)return;let n=v();if(!n)return;let i=E(n,e)||(w().has(n)?null:FI());if(i)try{x(i),Spicetify.showNotification(l.replaced)}catch(o){console.error("[AntiCensor] replaceAudio error:",o)}else g();H(e)},300)}}'
 $js = Rep $js 'let i=E(n,e)||(w().has(n)?null:FI());if(i)try{x(i)' 'let i=isNoSwap(n)?null:(E(n,e)||(w().has(n)?null:FI()));if(i)try{x(i)'
+$js = Rep $js 'function V(e){return function(){g(),ST&&(clearTimeout(ST),ST=0),s&&(s.src="",s.remove(),s=null),m=null;var g0=GEN;ST=setTimeout(function(){if(g0!==GEN)return;let n=v();if(!n)return;let i=isNoSwap(n)?null:(E(n,e)||(w().has(n)?null:FI()));if(i)try{x(i),Spicetify.showNotification(l.replaced)}catch(o){console.error("[AntiCensor] replaceAudio error:",o)}else g();H(e)},300)}}' 'function V(e){return function(){g(),ST&&(clearTimeout(ST),ST=0),s&&(s.src="",s.remove(),s=null),m=null;var g0=GEN,tries=0;function retry(){if(g0!==GEN)return;tries++;var n=v();if(!n){if(tries<6)ST=setTimeout(retry,250);return}var i=isNoSwap(n)?null:(E(n,e)||(w().has(n)?null:FI()));if(i)try{x(i),Spicetify.showNotification(l.replaced)}catch(o){console.error("[AntiCensor] replaceAudio error:",o)}else if(tries<6){ST=setTimeout(retry,250)}H(e)}ST=setTimeout(retry,300)}}'
 $js = Rep $js 'function B(e){new Spicetify.ContextMenu.Item' 'function B(e){new Spicetify.ContextMenu.Item("Не заменять на нецензурную версию",([t])=>{let id=f(t);if(id)setNoSwap(id,true)},([t])=>{let id=f(t);return !!id&&!isNoSwap(id)}).register();new Spicetify.ContextMenu.Item("Разрешить автоматическую замену",([t])=>{let id=f(t);if(id)setNoSwap(id,false)},([t])=>{let id=f(t);return !!id&&isNoSwap(id)}).register();new Spicetify.ContextMenu.Item'
 $js = Rep $js 'v()===n&&x(a)' 'v()===n&&!isNoSwap(n)&&x(a)'
 # кратко объясняем красную иконку в уведомлении
@@ -358,7 +433,7 @@ $js = Rep $js 'let t=V(e);Spicetify.Player.addEventListener("songchange",t),t(),
 $js = Rep $js 'document.getElementById("ac-vol")&&document.getElementById("ac-vol").remove();' 'window.__AC_DB=e;document.getElementById("ac-vol")&&document.getElementById("ac-vol").remove();'
 
 # контроль сборки
-foreach ($need in 'function release(){', 'function nativeTarget(){', 'function enforce(', 'function paintRepIcon(){', 'function repSet(', 'function paintSwap(', 'function volTo(', '#ac-swap', 'restoreRepIcon()', 'x-progressBar-fillColor', 'anticensor-replaced', 'userMuted:!!USER_MUTED', 'r.muted=!!USER_MUTED', 'data-ac-replacement', 'else g();H(e)', 'window.__AC_UI=1', 'st0>=2', 'r.volume=v0', 'FIXM') {
+foreach ($need in 'function release(){', 'function nativeTarget(){', 'function enforce(', 'function paintRepIcon(){', 'function repSet(', 'function paintSwap(', 'function volTo(', '#ac-swap', 'restoreRepIcon()', 'x-progressBar-fillColor', 'anticensor-replaced', 'userMuted:!!USER_MUTED', 'r.muted=!!USER_MUTED', 'data-ac-replacement', 'window.__AC_UI=1', 'st0>=2', 'setRepAudioVolume(', 'FIXM') {
   if (-not $js.Contains($need)) { throw "patch missing: $need" }
 }
 
