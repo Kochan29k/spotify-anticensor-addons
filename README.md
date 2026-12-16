@@ -94,7 +94,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\refresh.ps1
 
 ### Поиск и ручная проверка Spotify ID
 
-Для поиска возможных соответствий есть отдельный PowerShell-чеккер в [`tools/spotify-api-checkup/`](tools/spotify-api-checkup/README.md). Он читает несвязанные треки из `data/merged.json`, ищет кандидатов в Spotify Web API, сохраняет checkpoint и формирует `review.jsonl`. Чеккер — исследовательский инструмент: оценки `high`, `review` и результат API не являются подтверждёнными связями и не меняют `data/spotify-matches.json`.
+Для поиска возможных соответствий используется переносимый PowerShell-чеккер из [Spotify Track Review](https://github.com/Kochan29k/spotify-track-review/tree/main/tools/spotify-api-checkup). Он читает несвязанные треки из локального checkout AntiCensor, ищет кандидатов в Spotify Web API и сохраняет checkpoint/`review.jsonl` в checkout Track Review. Запуск и параметры описаны в [инструкции](https://github.com/Kochan29k/spotify-track-review/blob/main/tools/spotify-api-checkup/README.md). Чеккер — исследовательский инструмент: оценки `high`, `review` и результат API не являются подтверждёнными связями и не меняют `data/spotify-matches.json`.
 
 Для просмотра и ручной проверки очереди используется отдельное браузерное приложение [Spotify Track Review](https://github.com/Kochan29k/spotify-track-review). Из него можно подтвердить подходящую версию, указать другой Spotify ID, отметить региональную недоступность, сохранить заметки и экспортировать журнал решений. Само приложение не вызывает Spotify API и не загружает изменения в этот репозиторий.
 
