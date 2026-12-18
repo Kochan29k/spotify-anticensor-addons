@@ -5,18 +5,18 @@
 ## Быстро: один батник
 
 1. Скачайте [install.bat](https://github.com/Kochan29k/spotify-anticensor-addons/raw/main/install.bat).
-2. Запустите двойным щелчком и подтвердите UAC.
+2. Запустите двойным щелчком. Установщик работает в текущей учётной записи без обязательного повышения прав.
 3. Дождитесь окна «Установка завершена».
 
 Что делает скрипт:
 
-- ставит обычный Spotify с `download.scdn.co` (или через winget), версию из Microsoft Store удаляет — Spicetify её не поддерживает;
-- ставит Spicetify с официального установщика (резерв — winget);
+- скачивает обычный Spotify с `download.scdn.co`, проверяет Authenticode-подпись и только после этого заменяет версию из Microsoft Store;
+- ставит Spicetify с закреплённого и проверяемого по SHA-256 официального установщика (резерв — winget);
 - бэкапит конфиг, прописывает `spotify_path`, `prefs_path` и `extensions`, удаляет из конфигурации и каталога старые отдельные `AntiCensorBadges.js` и `AntiCensorVolume.js`;
-- качает репозиторий в `%LOCALAPPDATA%\AntiCensorAddons`, собирает свежий индекс, копирует расширения;
+- сначала собирает и проверяет расширение во временной папке, затем сохраняет предыдущую версию и устанавливает новую;
 - выполняет `spicetify apply` и запускает Spotify.
 
-Нужны Windows 10/11 x64, интернет, права администратора. Старый конфиг остаётся в `config-xpui.ini.bak-installer`.
+Нужны Windows 10/11 x64 и интернет. Установщик работает от текущего пользователя без обязательного UAC. Если удаление Store-версии запрещено Windows, установка останавливается и сообщает об ошибке, не удаляя Store-приложение. Конфиг сохраняется в `config-xpui.ini.bak-installer`; повторный запуск создаёт отдельную копию с меткой времени.
 
 Отладочные ключи (запуск из PowerShell): `-SkipSpotify`, `-SkipSpicetify`, `-NoLaunch`, `-NoApply`, `-NoPause`.
 
@@ -43,16 +43,19 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\refresh.ps1
 
 Скрипт:
 
-1. скачивает манифесты баз и собирает `data/merged.json` + `data/index.json`;
-2. скачивает актуальный AntiCensor, вшивает индекс, добавляет автообновление базы и убирает обнуление громкости;
-3. проверяет, что индекс не пустой и расширение собрано полностью;`n4. копирует `AntiCensor.js` в `%LOCALAPPDATA%\spicetify\Extensions`;
-5. вызывает `spicetify apply`.
+1. скачивает манифесты баз, проверяет URL источников и собирает `data/merged.json` + `data/index.json` через временные файлы;
+2. скачивает закреплённую по commit и SHA-256 версию AntiCensor, вшивает индекс как сериализованный JSON и добавляет клиентское обновление из источников FcCensor;
+3. проверяет данные и целостность сборки, затем записывает новый `AntiCensor.js`;
+4. копирует его в `%LOCALAPPDATA%\spicetify\Extensions`;
+5. вызывает `spicetify apply` и проверяет код завершения. В Spotify при появлении новых данных показывается постоянный запрос с выбором обновить базу или оставить текущую.
 
 Только пересобрать индекс без установки:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\refresh.ps1 -NoInstall
 ```
+
+Синтаксис JavaScript проверяется через `node --check`, а если Node.js нет — в headless Chromium (Microsoft Edge/Chrome). Если ни одна среда не установлена, сборка выводит предупреждение и продолжает остальные проверки.
 
 ### 4. Конфиг
 

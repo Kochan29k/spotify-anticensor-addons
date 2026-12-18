@@ -9,7 +9,8 @@ New-Item -ItemType Directory -Force (Split-Path -Parent $outFile) | Out-Null
 
 function Norm([string]$s) {
   if (-not $s) { return '' }
-  $s = $s.ToLowerInvariant()
+  $s = $s.ToLowerInvariant().Normalize([Text.NormalizationForm]::FormD)
+  $s = [regex]::Replace($s, '\p{Mn}', '')
   $s = [regex]::Replace($s, '\([^)]*\)|\[[^\]]*\]', ' ')
   $s = [regex]::Replace($s, '\s+-\s+.*$', ' ')
   $s = [regex]::Replace($s, '[^\p{L}\p{Nd}]+', ' ')
@@ -51,7 +52,13 @@ function LoadUrls([string]$manifestUrl) {
     foreach ($store in $src.tracksStorages) {
       if (-not $store.urlTemplate) { continue }
       $tpl = $store.urlTemplate
-      if ($tpl -notmatch '^https?://') { $tpl = "https://$tpl" }
+      if ($tpl -notmatch '^https://') { $tpl = "https://$tpl" }
+      $templateUri = [Uri]$null
+      if (-not [Uri]::TryCreate($tpl.Replace('%%', '123456'), [UriKind]::Absolute, [ref]$templateUri) -or
+          $templateUri.Scheme -ne 'https' -or $templateUri.Host -ne 'raw.githubusercontent.com' -or
+          -not $templateUri.IsDefaultPort -or $templateUri.UserInfo) {
+        throw "Refusing unapproved track URL template: $($store.urlTemplate)"
+      }
       foreach ($tid in $store.trackIds) {
         $id = if ($tid -is [string] -or $tid -is [ValueType]) { "$tid" } else { "$($tid.id)" }
         if ($id -match '^\d+$' -and -not $urls.ContainsKey($id)) { $urls[$id] = $tpl.Replace('%%', $id) }
@@ -73,18 +80,46 @@ LoadUrls 'https://raw.githubusercontent.com/fcensor-data/FkCensorData/refs/heads
 $out = New-Object System.Collections.Generic.List[object]
 foreach ($id in $meta.Keys) {
   if (-not $urls.ContainsKey($id)) { continue }
-  $out.Add([pscustomobject]@{ id = $id; t = $meta[$id].t; a = $meta[$id].a; url = $urls[$id] })
+  $url = [Uri]$null
+  if (-not [Uri]::TryCreate([string]$urls[$id], [UriKind]::Absolute, [ref]$url) -or
+      $url.Scheme -ne 'https' -or $url.Host -ne 'raw.githubusercontent.com') {
+    throw "Refusing unapproved replacement URL for track $id"
+  }
+  $out.Add([pscustomobject]@{ id = [string]$id; t = $meta[$id].t; a = @($meta[$id].a); url = $url.AbsoluteUri })
 }
 "matched: $($out.Count)"
 
-$out | ConvertTo-Json -Depth 4 -Compress | Set-Content -LiteralPath $outFile -Encoding UTF8
-"written: $outFile"
+if ($out.Count -lt 100) { throw "Refusing to write an unusually small index: $($out.Count) entries" }
 
 # манифест версии: по нему клиенты сами подтягивают свежий индекс
 $ver = (Get-Date).ToUniversalTime().ToString('yyyyMMddHHmmss') + '-' + $out.Count
-[pscustomobject]@{
+$indexFile = Join-Path $root 'data\index.json'
+$jsonTemp = "$outFile.tmp-$([Guid]::NewGuid().ToString('N'))"
+$indexTemp = "$indexFile.tmp-$([Guid]::NewGuid().ToString('N'))"
+$utf8 = [Text.UTF8Encoding]::new($false)
+$json = ConvertTo-Json -InputObject @($out.ToArray()) -Depth 8 -Compress
+$indexJson = [pscustomobject]@{
   v = $ver
   n = $out.Count
   built = (Get-Date).ToUniversalTime().ToString('o')
-} | ConvertTo-Json -Compress | Set-Content -LiteralPath (Join-Path $root 'data\index.json') -Encoding UTF8
+} | ConvertTo-Json -Compress
+try {
+  [IO.File]::WriteAllText($jsonTemp, $json, $utf8)
+  [IO.File]::WriteAllText($indexTemp, $indexJson, $utf8)
+  if (Test-Path $outFile) {
+    $jsonBackup = "$outFile.previous-$([Guid]::NewGuid().ToString('N'))"
+    [IO.File]::Replace($jsonTemp, $outFile, $jsonBackup)
+    Remove-Item $jsonBackup -Force -ErrorAction SilentlyContinue
+  }
+  else { [IO.File]::Move($jsonTemp, $outFile) }
+  if (Test-Path $indexFile) {
+    $indexBackup = "$indexFile.previous-$([Guid]::NewGuid().ToString('N'))"
+    [IO.File]::Replace($indexTemp, $indexFile, $indexBackup)
+    Remove-Item $indexBackup -Force -ErrorAction SilentlyContinue
+  }
+  else { [IO.File]::Move($indexTemp, $indexFile) }
+} finally {
+  Remove-Item $jsonTemp, $indexTemp -Force -ErrorAction SilentlyContinue
+}
+"written: $outFile"
 "version: $ver"

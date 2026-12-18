@@ -42,7 +42,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "'' | Add-Content $report;" ^
   "'== AntiCensor markers ==' | Add-Content $report;" ^
   "$main=Join-Path $ext 'AntiCensor.js'; if(Test-Path $main){ $text=Get-Content $main -Raw; foreach($marker in @('window.__AC_CORE','window.__AC_UI','window.__AC_INDEX','SPOTIFY_MATCHES','ac-track-toggle','ac-swap','data-ac-replacement')) { ('{0}: {1}' -f $marker,$text.Contains($marker)) | Add-Content $report }; ('Embedded index entries: '+([regex]::Matches($text,'\{id:').Count)) | Add-Content $report } else { 'AntiCensor.js: not found' | Add-Content $report };" ^
-  "if($text){ $build=[regex]::Match($text,'bv=\x22([^\x22]+)\x22'); if($build.Success){ ('Embedded database version: '+$build.Groups[1].Value) | Add-Content $report } };" ^
+  "if($text){ $build=[regex]::Match($text,'BUILD_VERSION=\x22(\d{14}-\d+)\x22'); if($build.Success){ ('Embedded database version: '+$build.Groups[1].Value) | Add-Content $report } };" ^
   "'' | Add-Content $report; '== Applied extension files ==' | Add-Content $report;" ^
   "$applied=Join-Path $env:APPDATA 'spicetify\CustomApps\xpui'; if(Test-Path $applied){ Get-ChildItem $applied -Recurse -File -Filter 'AntiCensor*.js' | ForEach-Object { ('{0} | {1} bytes | SHA256 {2}' -f $_.FullName,$_.Length,(Get-FileHash $_.FullName -Algorithm SHA256).Hash) | Add-Content $report } } else { 'Standard applied xpui directory not found' | Add-Content $report };" ^
   "'' | Add-Content $report;" ^

@@ -25,7 +25,8 @@
   let timer = null;
 
   function norm(s) {
-    return (s || "").toLowerCase()
+    return (s || "").toLowerCase().normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
       .replace(/\([^)]*\)|\[[^\]]*\]/g, " ")
       .replace(/\s+-\s+.*$/, " ")
       .replace(/[^\p{L}\p{Nd}]+/gu, " ")
@@ -53,7 +54,8 @@
     dbIds = new Set();
     try {
       const raw = localStorage.getItem("anticensor_db_cache");
-      const tracks = raw && JSON.parse(raw).data && JSON.parse(raw).data.tracks;
+      const parsed = raw && JSON.parse(raw);
+      const tracks = parsed && parsed.data && !Array.isArray(parsed.data) && parsed.data.tracks;
       if (tracks) for (const k of Object.keys(tracks)) for (const s of k.split(",")) dbIds.add(s.trim());
     } catch (e) { /* кэш может отсутствовать */ }
     return dbIds;
@@ -94,6 +96,9 @@
   }
 
   function hasReplacement(id, title, artists) {
+    const manualRow = id && Array.isArray(window.__AC_SPOTIFY_MATCHES)
+      ? window.__AC_SPOTIFY_MATCHES.find((match) => match.spotify_id === String(id)) : null;
+    if (manualRow && manualRow.status === "Не совпадает") return false;
     if (id && dbReady().has(id)) return true;
     if (typeof window.__AC_LOOKUP === "function") return !!window.__AC_LOOKUP(id, title, artists);
     if (!indexReady()) return false;
@@ -110,9 +115,9 @@
     const s = document.createElement("style");
     s.id = "ac-badge-style";
     s.textContent = `
-${ICON}.${BADGE}{outline:2px solid #e91429 !important;outline-offset:1px;border-radius:2px}
-.${FAKE}{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:14px;height:14px;padding:0 2px;border:1.5px solid #e91429;border-radius:2px;background:transparent !important;color:#e91429 !important;box-shadow:none !important;font-size:9px;font-weight:700;line-height:1;margin-inline-start:0;margin-inline-end:4px;vertical-align:middle;flex:none;cursor:default;user-select:none}
-.ac-cens-np{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;height:14px;padding:0 3px;border:1.5px solid #e91429;border-radius:2px;background:transparent !important;color:#e91429 !important;box-shadow:none !important;font-size:8px;font-weight:700;line-height:1;margin-inline-start:6px;vertical-align:middle;flex:none;cursor:default;user-select:none}
+ body[data-ac-show-badge-outline="1"] ${ICON}.${BADGE}{outline:2px solid var(--ac-badge-outline-color,var(--ac-replacement-color,#e91429)) !important;outline-offset:1px;border-radius:2px}
+ body[data-ac-show-fake-e="1"] .${FAKE}{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:14px;height:14px;padding:0 2px;border:1.5px solid var(--ac-fake-e-color,var(--ac-replacement-color,#e91429));border-radius:2px;background:transparent !important;color:var(--ac-fake-e-color,var(--ac-replacement-color,#e91429)) !important;box-shadow:none !important;font-size:9px;font-weight:700;line-height:1;margin-inline-start:0;margin-inline-end:4px;vertical-align:middle;flex:none;cursor:default;user-select:none}
+ .ac-cens-np{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;height:14px;padding:0 3px;border:1.5px solid var(--ac-fake-e-color,var(--ac-replacement-color,#e91429));border-radius:2px;background:transparent !important;color:var(--ac-fake-e-color,var(--ac-replacement-color,#e91429)) !important;box-shadow:none !important;font-size:8px;font-weight:700;line-height:1;margin-inline-start:6px;vertical-align:middle;flex:none;cursor:default;user-select:none}
 `;
     document.head.appendChild(s);
   }
@@ -153,7 +158,9 @@ ${ICON}.${BADGE}{outline:2px solid #e91429 !important;outline-offset:1px;border-
     // Encore-строки (очередь, недавно прослушано): исполнитель часто текстом в details
     if (!artists.length) {
       const subEl = scope.querySelector(SUB);
-      const subText = ((subEl && subEl.textContent) || "").trim();
+      const clean = subEl && subEl.cloneNode(true);
+      if (clean) clean.querySelectorAll("." + FAKE).forEach((badge) => badge.remove());
+      const subText = ((clean && clean.textContent) || "").trim();
       const tail = subText.includes("\u2022") ? subText.split("\u2022").pop() : subText;
       for (const part of tail.split(",")) {
         const v = norm(part);
@@ -260,19 +267,19 @@ ${ICON}.${BADGE}{outline:2px solid #e91429 !important;outline-offset:1px;border-
     style();
     scan(document);
     window.addEventListener("anticensor:index-changed", () => scan(document));
-    const queue = [];
+      const queue = new Set();
     new MutationObserver((records) => {
       for (const r of records) {
         if (r.type === "characterData") {
           const p = r.target.parentElement;
-          if (p && p.closest && p.closest(TITLE)) queue.push(p);
+          if (p && p.closest && p.closest(TITLE)) queue.add(p);
           continue;
         }
         if (r.type === "attributes") {
-          if (r.target && r.target.nodeType === 1) queue.push(r.target);
+          if (r.target && r.target.nodeType === 1) queue.add(r.target);
           continue;
         }
-        for (const n of r.addedNodes) if (n.nodeType === 1) queue.push(n);
+        for (const n of r.addedNodes) if (n.nodeType === 1) queue.add(n);
         // React мог убрать наш значок при перерисовке — возвращаем его сразу, без мигания
         let lostFake = false;
         for (const n of r.removedNodes) {
@@ -284,9 +291,9 @@ ${ICON}.${BADGE}{outline:2px solid #e91429 !important;outline-offset:1px;border-
         }
         if (lostFake && r.target && r.target.nodeType === 1) mark(r.target);
         // React мог убрать/пересоздать иконку — перепроверяем строку
-        else if (r.removedNodes.length && r.target && r.target.nodeType === 1) queue.push(r.target);
+        else if (r.removedNodes.length && r.target && r.target.nodeType === 1) queue.add(r.target);
       }
-      if (queue.length) schedule(queue);
+      if (queue.size) schedule([...queue]);
     }).observe(document.body, {
       childList: true,
       subtree: true,

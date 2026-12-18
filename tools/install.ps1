@@ -16,9 +16,11 @@ $ProgressPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 
 $raw = "https://raw.githubusercontent.com/$Repo/main"
-$zip = "https://codeload.github.com/$Repo/zip/refs/heads/main"
+$releaseTag = 'v1.3.1'
+$zip = "https://codeload.github.com/$Repo/zip/refs/tags/$releaseTag"
 $dst = Join-Path $env:LOCALAPPDATA 'AntiCensorAddons'
 $spicetifyDir = Join-Path $env:LOCALAPPDATA 'spicetify'
+$target = Join-Path $spicetifyDir 'Extensions'
 $spicetify = Join-Path $spicetifyDir 'spicetify.exe'
 $ini = Join-Path $env:APPDATA 'spicetify\config-xpui.ini'
 
@@ -38,24 +40,28 @@ function Find-Spotify {
   return $null
 }
 
-# --- права ---
-$principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
-if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-  Say 'Запрашиваю права администратора…'
-  $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $PSCommandPath + '"'))
-  foreach ($s in 'SkipSpotify', 'SkipSpicetify', 'NoLaunch', 'NoApply', 'NoPause') {
-    if ((Get-Variable $s -ValueOnly)) { $a += "-$s" }
-  }
-  Start-Process powershell -Verb RunAs -ArgumentList $a
-  exit
-}
-
 if (-not [Environment]::Is64BitOperatingSystem) { Die 'Нужна 64-битная Windows.' }
 
 Write-Host ''
 Say 'AntiCensor Add-ons — установка'
 Write-Host 'Spotify будет переустановлен на обычную версию, если сейчас стоит версия из Microsoft Store.'
 Write-Host ''
+
+# Скачать и проверить код до любых изменений Spotify/Spicetify.
+Say 'Скачиваю репозиторий…'
+$tmpZip = Join-Path $env:TEMP ('anticensor-addons-' + [Guid]::NewGuid().ToString('N') + '.zip')
+$tmpDir = Join-Path $env:TEMP ('ac-unpack-' + [Guid]::NewGuid().ToString('N'))
+Invoke-WebRequest $zip -OutFile $tmpZip -UseBasicParsing
+Expand-Archive $tmpZip -DestinationPath $tmpDir -Force
+$srcDir = (Get-ChildItem $tmpDir -Directory | Select-Object -First 1).FullName
+if (-not $srcDir) { Die 'Не удалось распаковать архив.' }
+if (-not (Test-Path (Join-Path $srcDir 'tools\refresh.ps1')) -or
+    -not (Test-Path (Join-Path $srcDir 'tools\rebuild.ps1'))) {
+  Die 'Архив релиза неполный: отсутствуют файлы сборки.'
+}
+Say 'Собираю и проверяю расширение во временной папке…'
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $srcDir 'tools\refresh.ps1') -NoInstall -NoApply
+if ($LASTEXITCODE -ne 0) { Die 'Сборка/проверка расширения не удалась; установленная версия не изменена.' }
 
 # --- Spotify ---
 $spot = Find-Spotify
@@ -67,29 +73,44 @@ if ($spot) {
 } elseif ($SkipSpotify) {
   Say 'Пропускаю Spotify (-SkipSpotify)'
 } else {
-  if ($store) {
-    Warn 'Найдена версия Spotify из Microsoft Store. Spicetify с ней не работает — ставлю обычную версию.'
-    Say 'Удаляю версию из Store…'
-    try { Get-AppxPackage -Name '*Spotify*' | Remove-AppxPackage -ErrorAction Stop } catch { Warn 'не удалось удалить Store-версию, продолжаю' }
-  }
+  $setup = Join-Path $env:TEMP ('SpotifySetup-' + [Guid]::NewGuid().ToString('N') + '.exe')
+  $setupReady = $false
   Say 'Скачиваю установщик Spotify…'
-  $setup = Join-Path $env:TEMP 'SpotifySetup.exe'
   try {
     Invoke-WebRequest 'https://download.scdn.co/SpotifySetup.exe' -OutFile $setup -UseBasicParsing
+    $signature = Get-AuthenticodeSignature -FilePath $setup
+    if ($signature.Status -ne [System.Management.Automation.SignatureStatus]::Valid -or
+        $signature.SignerCertificate.Subject -notmatch '(?i)Spotify') {
+      throw 'Подпись установщика Spotify недействительна или принадлежит неизвестному издателю.'
+    }
+    $setupReady = $true
   } catch {
-    Say 'Прямая ссылка не открылась, пробую winget…'
-    & winget install --id Spotify.Spotify -e --source winget --accept-package-agreements --accept-source-agreements --silent
+    if (Test-Path $setup) { Remove-Item $setup -Force -ErrorAction SilentlyContinue }
+    throw "Не удалось безопасно проверить установщик Spotify. Spotify Store не удалён. $($_.Exception.Message)"
   }
-  if (Test-Path $setup) {
+  if ($setupReady) {
     Say 'Ставлю Spotify (тихий режим, это займёт пару минут)…'
-    Start-Process $setup -ArgumentList '/silent' -Wait
+    $spotifyInstaller = Start-Process $setup -ArgumentList '/silent' -Wait -PassThru
+    if ($spotifyInstaller.ExitCode -ne 0) { throw "Установщик Spotify завершился с кодом $($spotifyInstaller.ExitCode)." }
   }
   $spot = Find-Spotify
-  if (-not $spot) { Die 'Spotify не установился. Поставьте его с spotify.com вручную и запустите установщик снова.' }
+  if (-not $spot) {
+    Remove-Item $setup -Force -ErrorAction SilentlyContinue
+    Die 'Обычный Spotify не установился; версия из Store оставлена без изменений. Установите Spotify с spotify.com и запустите скрипт повторно.'
+  }
+  if ($store) {
+    Warn 'Найдена версия Spotify из Microsoft Store. Удаляю её после успешной установки обычной версии.'
+    try {
+      Get-AppxPackage -Name '*Spotify*' | Remove-AppxPackage -ErrorAction Stop
+    } catch {
+      Warn "Не удалось удалить Store-версию; обычная версия установлена и будет использована. $($_.Exception.Message)"
+    }
+  }
+  Remove-Item $setup -Force -ErrorAction SilentlyContinue
 }
 
 # --- первый запуск Spotify, чтобы появились файлы клиента ---
-$needRun = -not (Test-Path (Join-Path $env:APPDATA 'Spotify\Apps'))
+$needRun = $spot -and -not (Test-Path (Join-Path $env:APPDATA 'Spotify\Apps'))
 if ($needRun) {
   Say 'Первый запуск Spotify…'
   if ($spot) { Start-Process $spot }
@@ -98,8 +119,6 @@ if ($needRun) {
     Start-Sleep -Seconds 2
   }
 }
-Get-Process Spotify -ErrorAction SilentlyContinue | Stop-Process -Force
-Start-Sleep -Seconds 3
 
 # --- Spicetify ---
 if (Test-Path $spicetify) {
@@ -109,13 +128,23 @@ if (Test-Path $spicetify) {
 } else {
   Say 'Ставлю Spicetify…'
   try {
-    $inst = Join-Path $env:TEMP 'spicetify-install.ps1'
-    Invoke-WebRequest 'https://raw.githubusercontent.com/spicetify/cli/main/install.ps1' -OutFile $inst -UseBasicParsing
+    $inst = Join-Path $env:TEMP ('spicetify-install-' + [Guid]::NewGuid().ToString('N') + '.ps1')
+    $installerCommit = '1246195f8ea5d3c4d4233643e81422cff7a54c23'
+    $installerUrl = "https://raw.githubusercontent.com/spicetify/cli/$installerCommit/install.ps1"
+    Invoke-WebRequest $installerUrl -OutFile $inst -UseBasicParsing
+    $installerHash = (Get-FileHash -LiteralPath $inst -Algorithm SHA256).Hash
+    if ($installerHash -ne 'E65D1651DC6E3EACBCB58A56F2979F75AD1AF16423B114D78D411312C0A8E22E') {
+      throw "Pinned Spicetify installer failed SHA-256 verification: $installerHash"
+    }
     Unblock-File $inst
     & powershell -NoProfile -ExecutionPolicy Bypass -File $inst
+    if ($LASTEXITCODE -ne 0) { throw "Spicetify installer exited with code $LASTEXITCODE" }
   } catch {
     Warn "официальный установщик не сработал ($($_.Exception.Message)), пробую winget…"
     & winget install --id Spicetify.Spicetify -e --source winget --accept-package-agreements --accept-source-agreements --silent
+    if ($LASTEXITCODE -ne 0) { throw "Spicetify installation failed (winget exit code $LASTEXITCODE)." }
+  } finally {
+    if ($inst -and (Test-Path $inst)) { Remove-Item $inst -Force -ErrorAction SilentlyContinue }
   }
   foreach ($p in @($spicetify, (Join-Path $spicetifyDir 'spicetify.exe'))) { if (Test-Path $p) { $spicetify = $p } }
   if (-not (Test-Path $spicetify)) {
@@ -127,30 +156,74 @@ if (Test-Path $spicetify) {
 
 $env:Path = "$spicetifyDir;$env:Path"
 
-# --- конфиг Spicetify ---
+function Set-Ini([string]$section, [string]$key, [string]$value) {
+  $lines = if (Test-Path $ini) { [IO.File]::ReadAllLines($ini) } else { @() }
+  $output = New-Object 'System.Collections.Generic.List[string]'
+  $currentSection = ''
+  $sectionFound = $false
+  $valueWritten = $false
+  foreach ($line in $lines) {
+    if ($line -match '^\s*\[([^\]]+)\]\s*$') {
+      if ($currentSection -eq $section -and -not $valueWritten) {
+        $output.Add("$key = $value")
+        $valueWritten = $true
+      }
+      $currentSection = $Matches[1]
+      if ($currentSection -eq $section) { $sectionFound = $true }
+      $output.Add($line)
+      continue
+    }
+    # Remove misplaced or duplicate copies before inserting the canonical key.
+    if ($line -match "^\s*$([regex]::Escape($key))\s*=") { continue }
+    $output.Add($line)
+  }
+  if ($currentSection -eq $section -and -not $valueWritten) {
+    $output.Add("$key = $value")
+    $valueWritten = $true
+  }
+  if (-not $sectionFound) {
+    if ($output.Count -gt 0 -and $output[$output.Count - 1] -ne '') { $output.Add('') }
+    $output.Add("[$section]")
+    $output.Add("$key = $value")
+  }
+  [IO.File]::WriteAllLines($ini, $output.ToArray(), [Text.UTF8Encoding]::new($false))
+}
+
+# Создаём бэкап Spicetify до замены папок, конфига и расширений.
+Say 'Готовлю Spicetify…'
+Get-Process Spotify -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep -Seconds 3
+& $spicetify --bypass-admin backup
+if ($LASTEXITCODE -ne 0) { Die 'Не удалось создать резервную копию Spicetify.' }
+
+$backupDst = $null
+if (Test-Path $dst) {
+  $backupDst = "$dst.bak-$(Get-Date -Format 'yyyyMMdd-HHmmss-fff')"
+  Move-Item $dst $backupDst
+}
+try {
+  Copy-Item $srcDir $dst -Recurse -Force
+} catch {
+  if ($backupDst -and (Test-Path $backupDst) -and -not (Test-Path $dst)) { Move-Item $backupDst $dst }
+  throw
+}
+Say "Файлы: $dst"
+
+# --- установка проверенной сборки ---
+$iniExisted = Test-Path $ini
 New-Item -ItemType Directory -Force (Split-Path -Parent $ini) | Out-Null
-if (-not (Test-Path $ini)) {
+if (-not $iniExisted) {
   [IO.File]::WriteAllLines($ini, @('[Setting]', ''), [Text.UTF8Encoding]::new($false))
 }
-if (Test-Path $ini) { Copy-Item $ini "$ini.bak-installer" -Force }
-
-function Set-Ini([string]$key, [string]$value) {
-  $lines = if (Test-Path $ini) { [IO.File]::ReadAllLines($ini) } else { @() }
-  $found = $false
-  for ($i = 0; $i -lt $lines.Count; $i++) {
-    if ($lines[$i] -match "^\s*$([regex]::Escape($key))\s*=") { $lines[$i] = "$key = $value"; $found = $true }
-  }
-  if (-not $found) {
-    if ($lines -notcontains '[AdditionalOptions]') { $lines += ''; $lines += '[AdditionalOptions]' }
-    $lines += "$key = $value"
-  }
-  [IO.File]::WriteAllLines($ini, $lines, [Text.UTF8Encoding]::new($false))
+$backup = $null
+if ($iniExisted) {
+  $backup = "$ini.bak-installer"
+  if (Test-Path $backup) { $backup = "$ini.bak-installer-$(Get-Date -Format 'yyyyMMdd-HHmmss-fff')" }
+  Copy-Item $ini $backup
 }
-
 $spotDir = if ($spot) { Split-Path -Parent $spot } else { Join-Path $env:APPDATA 'Spotify' }
-Set-Ini 'spotify_path' $spotDir
-Set-Ini 'prefs_path' (Join-Path $env:APPDATA 'Spotify\prefs')
-
+Set-Ini 'Setting' 'spotify_path' $spotDir
+Set-Ini 'Setting' 'prefs_path' (Join-Path $env:APPDATA 'Spotify\prefs')
 $want = @('AntiCensor.js')
 $current = @()
 if (Test-Path $ini) {
@@ -158,39 +231,31 @@ if (Test-Path $ini) {
   if ($line) { $current = ($line -replace '^\s*extensions\s*=', '').Split('|') | ForEach-Object { $_.Trim() } | Where-Object { $_ } }
 }
 $current = @($want + @($current | Where-Object { $_ -notin @('AntiCensorBadges.js', 'AntiCensorVolume.js') }) | Select-Object -Unique)
-Set-Ini 'extensions' ($current -join '|')
+Set-Ini 'AdditionalOptions' 'extensions' ($current -join '|')
 Say "Расширения в конфиге: $($current -join '|')"
 
-# Старые аддоны больше не нужны: вся функциональность собирается в AntiCensor.js.
-foreach ($old in 'AntiCensorBadges.js', 'AntiCensorVolume.js') {
-  $oldPath = Join-Path $target $old
-  if (Test-Path $oldPath) { Remove-Item $oldPath -Force }
-}
-
-# --- файлы репозитория ---
-Say 'Скачиваю репозиторий…'
-$tmpZip = Join-Path $env:TEMP 'anticensor-addons.zip'
-$tmpDir = Join-Path $env:TEMP ('ac-unpack-' + [Guid]::NewGuid().ToString('N'))
-Invoke-WebRequest $zip -OutFile $tmpZip -UseBasicParsing
-Expand-Archive $tmpZip -DestinationPath $tmpDir -Force
-$srcDir = (Get-ChildItem $tmpDir -Directory | Select-Object -First 1).FullName
-if (-not $srcDir) { Die 'Не удалось распаковать архив.' }
-if (Test-Path $dst) { Remove-Item $dst -Recurse -Force }
-Copy-Item $srcDir $dst -Recurse -Force
-Say "Файлы: $dst"
-
-# --- бэкап, сборка индекса, установка расширений ---
-Say 'Готовлю Spicetify…'
-try { & $spicetify --bypass-admin backup apply } catch { try { & $spicetify --bypass-admin apply } catch { Warn 'spicetify apply не прошёл — проверю ещё раз после установки' } }
-
-Say 'Собираю свежий индекс и ставлю расширения (пара минут)…'
-& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dst 'tools\refresh.ps1') -RepoUrl $raw
-if ($LASTEXITCODE -ne 0) { Die 'Сборка/установка расширений не удалась.' }
-
+New-Item -ItemType Directory -Force $target | Out-Null
+$installedExtension = Join-Path $target 'AntiCensor.js'
+$extensionBackup = "$installedExtension.bak-installer"
+if (Test-Path $installedExtension) { Copy-Item $installedExtension $extensionBackup -Force }
+Copy-Item (Join-Path $dst 'extensions\AntiCensor.js') $installedExtension -Force
 if (-not $NoApply) {
   Say 'Применяю патчи Spicetify…'
   & $spicetify --bypass-admin apply
-  if ($LASTEXITCODE -ne 0) { Die 'spicetify apply завершился с ошибкой.' }
+  if ($LASTEXITCODE -ne 0) {
+    if (Test-Path $extensionBackup) { Move-Item $extensionBackup $installedExtension -Force }
+    else { Remove-Item $installedExtension -Force -ErrorAction SilentlyContinue }
+    if ($backup -and (Test-Path $backup)) { Copy-Item $backup $ini -Force }
+    elseif (-not $iniExisted) { Remove-Item $ini -Force -ErrorAction SilentlyContinue }
+    Die "spicetify apply завершился с ошибкой ($LASTEXITCODE); предыдущая конфигурация восстановлена."
+  }
+}
+Remove-Item $extensionBackup -Force -ErrorAction SilentlyContinue
+
+# Remove legacy add-ons only after the replacement built and was copied successfully.
+foreach ($old in 'AntiCensorBadges.js', 'AntiCensorVolume.js') {
+  $oldPath = Join-Path $target $old
+  if (Test-Path $oldPath) { Remove-Item $oldPath -Force }
 }
 
 Get-Process Spotify -ErrorAction SilentlyContinue | Stop-Process -Force
