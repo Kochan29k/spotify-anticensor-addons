@@ -2,11 +2,11 @@
 
 Расширение Spicetify для Spotify: замена треков по базам сообществ, управление версиями и громкостью, диагностика и очередь ручной проверки.
 
-Windows, Spicetify, Spotify 1.2.x.
+Windows и macOS, Spicetify, Spotify Desktop.
 
 Цвет подсветки интерфейса настраивается. Она применяется только во время воспроизведения замены и не обязана быть красной. История изменений — [CHANGELOG.md](CHANGELOG.md).
 
-[![Spicetify](https://img.shields.io/badge/Spicetify-extension-1ed760)](https://spicetify.app) [![Windows](https://img.shields.io/badge/platform-Windows-0078d4)](#установка) [![Telegram](https://img.shields.io/badge/Telegram-@Kochan29k-26A5E4?logo=telegram&logoColor=white)](https://t.me/Kochan29k) [![Поддержать проект](https://img.shields.io/badge/Donate-Поддержать-ff5b5b)](https://web.tribute.tg/d/WxQ)
+[![Spicetify](https://img.shields.io/badge/Spicetify-extension-1ed760)](https://spicetify.app) [![Windows](https://img.shields.io/badge/platform-Windows-0078d4)](#установка) [![macOS](https://img.shields.io/badge/platform-macOS-555555)](#установка-на-macos) [![Telegram](https://img.shields.io/badge/Telegram-@Kochan29k-26A5E4?logo=telegram&logoColor=white)](https://t.me/Kochan29k) [![Поддержать проект](https://img.shields.io/badge/Donate-Поддержать-ff5b5b)](https://web.tribute.tg/d/WxQ)
 
 ![AntiCensor Add-ons](docs/hero.jpg)
 
@@ -96,6 +96,10 @@ Windows, Spicetify, Spotify 1.2.x.
 
 В [Spicetify Marketplace](https://github.com/spicetify/marketplace): вкладка Extensions → поиск «AntiCensor» → установить **AntiCensor**.
 
+#### Установка на macOS
+
+AntiCensor работает в Spotify Desktop на macOS через Spicetify. Установка через Spicetify Marketplace → Extensions → **AntiCensor** проверена. Windows-установщик `install.bat` для macOS не нужен и не запускается; устанавливайте расширение из Marketplace.
+
 ## Обновление базы
 
 При запуске Spotify и затем раз в час расширение напрямую проверяет две базы FcCensor и список ручных соответствий в этом репозитории. Если собранная база изменилась, появляется постоянное уведомление «Доступно обновление базы треков» с кнопками «Обновить» и «Оставить текущую базу». Оно не исчезает само и восстанавливается после перезапуска Spotify, пока пользователь не выберет действие. Обновление применяется сразу, без перезапуска; если загрузка или проверка не удалась, используется последняя сохранённая база.
@@ -150,6 +154,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\refresh.ps1
 - [fcensor-data/FkCensorData](https://github.com/fcensor-data/FkCensorData) и хранилища `FkCensorData_01…18` — база замен.
 - [Hazzz895/FckCensorData](https://github.com/Hazzz895/FckCensorData) — вторая база замен.
 - [Spicetify](https://spicetify.app) — платформа расширений.
+- [EeveeAntiCensor](https://github.com/Roylax1337/EeveeAntiCensor) — отдельная нативная реализация AntiCensor для Spotify на iOS, автор **Roylax1337**. Проект использует каталог AntiCensor Add-ons; это не версия нашего расширения для Spicetify и не входит в его релизы. Условия и инструкции по установке смотрите в репозитории EeveeAntiCensor.
 
 Подробности по авторству и лицензиям — в [NOTICE.md](NOTICE.md).
 

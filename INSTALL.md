@@ -2,6 +2,17 @@
 
 Всё делается на свой риск: расширения лезут в воспроизведение и громкость.
 
+## macOS
+
+Установка расширения на macOS через Spicetify Marketplace проверена:
+
+1. Установите Spotify Desktop и настройте [Spicetify](https://spicetify.app/docs/advanced-usage/installation/).
+2. Откройте Spicetify Marketplace → **Extensions**.
+3. Найдите **AntiCensor** и нажмите **Install**.
+4. Перезапустите Spotify, если Marketplace попросит применить изменения.
+
+`install.bat` и PowerShell-установщик ниже предназначены для Windows и на macOS не используются.
+
 ## Быстро: один батник
 
 1. Скачайте [install.bat](https://github.com/Kochan29k/spotify-anticensor-addons/raw/main/install.bat).
