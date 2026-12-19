@@ -2,7 +2,7 @@
 
 Заменяет цензурированные треки в Spotify версиями из открытых баз сообществ. Сначала ищет по подтверждённому Spotify ID, затем по однозначному совпадению названия и исполнителя. Все функции собраны в одном расширении.
 
-Работает в Spotify Desktop на Windows и macOS через Spicetify.
+Расширение работает в Spotify Desktop на Windows и macOS через Spicetify. Для iOS есть отдельный проект EeveeAntiCensor.
 
 - Настраиваемая цветовая подсветка при воспроизведении замены; обводка Explicit и отдельная метка «E» включаются в настройках.
 - Громкость оригинала и замены регулируется слайдером в панели Spotify; текущий уровень отображается в процентах.
@@ -31,8 +31,10 @@ Spicetify Marketplace → Extensions → найти **AntiCensor** → Install. 
 
 Связь: [@Kochan29k](https://t.me/Kochan29k). Новости: [@memes_kochana](https://t.me/memes_kochana).
 
-### iOS
+### iOS, Android и браузеры
 
 Для iOS существует отдельный нативный проект [EeveeAntiCensor](https://github.com/Roylax1337/EeveeAntiCensor), автор — [Roylax1337](https://github.com/Roylax1337). Он использует каталог AntiCensor Add-ons, но не является этим Spicetify-расширением; инструкции, совместимость и поддержку смотрите в его репозитории.
+
+Android-версия (в том числе исследование интеграции с Orpheon) и браузерное расширение — направления для будущей работы. Они пока не реализованы; сначала требуется проверить доступные API, получение метаданных и подходящий источник аудио.
 
 Лицензия MIT, кредиты и лицензии источников — в [NOTICE](https://github.com/Kochan29k/spotify-anticensor-addons/blob/main/NOTICE.md).

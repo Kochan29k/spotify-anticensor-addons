@@ -1,12 +1,12 @@
 # AntiCensor Add-ons для Spotify
 
-Расширение Spicetify для Spotify: замена треков по базам сообществ, управление версиями и громкостью, диагностика и очередь ручной проверки.
+AntiCensor — набор проектов для Spotify: расширение Spicetify для Windows и macOS, плюс отдельная нативная iOS-реализация EeveeAntiCensor. Общая цель — замена треков по базам сообществ; расширение для Android и браузера рассматривается как следующий этап.
 
 Windows и macOS, Spicetify, Spotify Desktop.
 
 Цвет подсветки интерфейса настраивается. Она применяется только во время воспроизведения замены и не обязана быть красной. История изменений — [CHANGELOG.md](CHANGELOG.md).
 
-[![Spicetify](https://img.shields.io/badge/Spicetify-extension-1ed760)](https://spicetify.app) [![Windows](https://img.shields.io/badge/platform-Windows-0078d4)](#установка) [![macOS](https://img.shields.io/badge/platform-macOS-555555)](#установка-на-macos) [![Telegram](https://img.shields.io/badge/Telegram-@Kochan29k-26A5E4?logo=telegram&logoColor=white)](https://t.me/Kochan29k) [![Поддержать проект](https://img.shields.io/badge/Donate-Поддержать-ff5b5b)](https://web.tribute.tg/d/WxQ)
+[![Spicetify](https://img.shields.io/badge/Spicetify-extension-1ed760)](https://spicetify.app) [![Windows](https://img.shields.io/badge/platform-Windows-0078d4)](#установка) [![macOS](https://img.shields.io/badge/platform-macOS-555555)](#установка-на-macos) [![iOS](https://img.shields.io/badge/platform-iOS-EeveeAntiCensor-111111)](https://github.com/Roylax1337/EeveeAntiCensor) [![Telegram](https://img.shields.io/badge/Telegram-@Kochan29k-26A5E4?logo=telegram&logoColor=white)](https://t.me/Kochan29k) [![Поддержать проект](https://img.shields.io/badge/Donate-Поддержать-ff5b5b)](https://web.tribute.tg/d/WxQ)
 
 ![AntiCensor Add-ons](docs/hero.jpg)
 
@@ -100,6 +100,12 @@ Windows и macOS, Spicetify, Spotify Desktop.
 
 AntiCensor работает в Spotify Desktop на macOS через Spicetify. Установка через Spicetify Marketplace → Extensions → **AntiCensor** проверена. Windows-установщик `install.bat` для macOS не нужен и не запускается; устанавливайте расширение из Marketplace.
 
+### iOS, Android и браузеры
+
+- **iOS — доступно:** отдельный нативный проект [EeveeAntiCensor](https://github.com/Roylax1337/EeveeAntiCensor), автор и разработчик — [Roylax1337](https://github.com/Roylax1337). Он использует каталог AntiCensor Add-ons; устанавливается и поддерживается отдельно.
+- **Android — план:** исследовать вариант интеграции с Orpheon и другими совместимыми плеерами. Нужно проверить API расширений, доступность метаданных и законного источника аудио; совместимость пока не реализована.
+- **Браузерное расширение — план:** изучить, можно ли надёжно интегрироваться с веб-плеером Spotify через поддерживаемые API браузеров и без хрупких обходов. Отдельная версия пока не реализована.
+
 ## Обновление базы
 
 При запуске Spotify и затем раз в час расширение напрямую проверяет две базы FcCensor и список ручных соответствий в этом репозитории. Если собранная база изменилась, появляется постоянное уведомление «Доступно обновление базы треков» с кнопками «Обновить» и «Оставить текущую базу». Оно не исчезает само и восстанавливается после перезапуска Spotify, пока пользователь не выберет действие. Обновление применяется сразу, без перезапуска; если загрузка или проверка не удалась, используется последняя сохранённая база.
@@ -165,6 +171,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\refresh.ps1
 Соавторы:
 
 - **DeepSeek V4.1 Flash 1017** (OpenCode) — код аддонов, сборка индекса, отладка в живом клиенте, тексты;
+- [**Roylax1337**](https://github.com/Roylax1337) — автор и разработчик отдельной нативной iOS-реализации [EeveeAntiCensor](https://github.com/Roylax1337/EeveeAntiCensor), использующей каталог этого проекта;
 - авторы баз [fcensor-data](https://github.com/fcensor-data) и [Hazzz895](https://github.com/Hazzz895) — данные замен, без них индекс пустой;
 - [vvertax](https://github.com/vvertax) — исходное расширение AntiCensor, с которого сделан форк.
 

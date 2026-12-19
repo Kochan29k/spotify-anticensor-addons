@@ -1,7 +1,7 @@
 [
   {
     "name": "AntiCensor — замена цензуры",
-    "description": "Заменяет треки версиями без цензуры, настраивает цвет подсветки, громкость и очередь ручной проверки.",
+    "description": "AntiCensor для Spotify Desktop (Windows/macOS) и отдельный iOS-проект EeveeAntiCensor от Roylax1337; Android и браузерная версия в планах.",
     "preview": "docs/preview-work.png",
     "main": "extensions/AntiCensor.js",
     "readme": "docs/readme-anticensor.md",
@@ -9,6 +9,6 @@
       { "name": "Kochan29k", "url": "https://github.com/Kochan29k" },
       { "name": "vvertax", "url": "https://github.com/vvertax" }
     ],
-    "tags": ["spotify", "explicit", "censor", "anticensor", "macos"]
+    "tags": ["spotify", "explicit", "censor", "anticensor", "macos", "ios"]
   }
 ]
