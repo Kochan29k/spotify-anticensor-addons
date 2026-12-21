@@ -50,6 +50,26 @@
       .replace(/\s+/g, " ").trim();
   }
 
+  function versionMarkers(value) {
+    var s = (value || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    var out = [];
+    function add(key, re) { if (re.test(s) && out.indexOf(key) < 0) out.push(key); }
+    add("remix", /\bremix\b|\brmx\b/);
+    add("live", /\blive\b/);
+    add("acoustic", /\bacoustic\b|\bunplugged\b/);
+    add("instrumental", /\binstrumental\b/);
+    add("karaoke", /\bkaraoke\b/);
+    add("cover", /\bcover\b/);
+    add("radio edit", /\bradio edit\b/);
+    add("remaster", /\bremaster(ed)?\b/);
+    add("sped up", /\bsped up\b|\bspeed up\b/);
+    add("slowed", /\bslowed\b/);
+    add("extended", /\bextended\b/);
+    add("demo", /\bdemo\b/);
+    add("edit", /\bedit\b/);
+    return out;
+  }
+
   function validUrl(value) {
     try {
       var url = new URL(value);
@@ -66,7 +86,8 @@
       typeof track.t === "string" && !!normalize(track.t) &&
       Array.isArray(track.a) && track.a.some(function (artist) {
         return typeof artist === "string" && !!normalize(artist);
-      }) && validUrl(track.u);
+      }) && validUrl(track.u) &&
+      (track.v === undefined || (Array.isArray(track.v) && track.v.every(function (marker) { return typeof marker === "string"; })));
   }
 
   function readMetadata(readme, format) {
@@ -178,7 +199,7 @@
     metadata.forEach(function (value, id) {
       var url = urls.get(id);
       if (!url) return;
-      var row = { id: id, t: normalize(value.t), a: value.a.map(normalize).filter(Boolean), u: url };
+      var row = { id: id, t: normalize(value.t), a: value.a.map(normalize).filter(Boolean), u: url, v: versionMarkers(value.t) };
       if (validTrack(row)) rows.push(row);
     });
     rows.sort(function (a, b) { return a.id.localeCompare(b.id); });
@@ -188,7 +209,7 @@
 
   function currentSnapshot() {
     return MI.map(function (track) {
-      return { id: String(track.id), t: track.t, a: track.a, u: track.u || track.url };
+      return { id: String(track.id), t: track.t, a: track.a, u: track.u || track.url, v: Array.isArray(track.v) ? track.v : [] };
     }).filter(validTrack).sort(function (a, b) { return a.id.localeCompare(b.id); });
   }
 
@@ -201,7 +222,11 @@
           !/^\d+$/.test(String(match.yandex_id))) throw new Error("Invalid manual match entry");
       if (seen.has(match.spotify_id)) throw new Error("Duplicate Spotify ID in manual matches");
       seen.add(match.spotify_id);
-      result.push({ spotify_id: String(match.spotify_id), yandex_id: String(match.yandex_id) });
+      var entry = { spotify_id: String(match.spotify_id), yandex_id: String(match.yandex_id) };
+      if (match.status !== undefined && match.status !== null) entry.status = String(match.status);
+      if (match.spotify_title !== undefined && match.spotify_title !== null) entry.spotify_title = String(match.spotify_title);
+      if (Array.isArray(match.artists)) entry.artists = match.artists.map(String).filter(Boolean);
+      result.push(entry);
     });
     return result.sort(function (a, b) { return a.spotify_id.localeCompare(b.spotify_id); });
   }
@@ -238,20 +263,30 @@
 
   function applySnapshot(rows, matches) {
     MI = rows.map(function (track) {
-      return { id: String(track.id), t: track.t, a: track.a, u: track.u };
+      return { id: String(track.id), t: track.t, a: track.a, u: track.u, v: Array.isArray(track.v) ? track.v : [] };
     });
     MT.clear();
+    MTT.clear();
     tracksById.clear();
     MI.forEach(function (track) {
       tracksById.set(String(track.id), track);
       var title = NR(track.t);
       if (!MT.has(title)) MT.set(title, []);
       MT.get(title).push(track);
+      var translit = TKey(track.t);
+      if (!MTT.has(translit)) MTT.set(translit, []);
+      MTT.get(translit).push(track);
     });
     SPOTIFY_MATCHES = matches;
-    spotifyMatches = new Map(matches.map(function (match) {
+    spotifyMatchRows = new Map(matches.map(function (match) {
+      return [match.spotify_id, match];
+    }));
+    spotifyMatches = new Map(matches.filter(function (match) {
+      return match.status !== "Не совпадает";
+    }).map(function (match) {
       return [match.spotify_id, match.yandex_id];
     }));
+    window.__AC_SPOTIFY_MATCHES = matches;
     window.__AC_INDEX = MI;
     window.dispatchEvent(new Event("anticensor:index-changed"));
   }

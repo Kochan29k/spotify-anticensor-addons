@@ -2,7 +2,7 @@
 chcp 65001 >nul
 title AntiCensor Add-ons
 setlocal
-set "EXPECTED_SHA256=8C08CD53735B52441D3EF26F69401CE3605E3EA1FCAA3E298B0A6F3D4D082144"
+set "EXPECTED_SHA256=877A7F3785C5FE1E3E0FD99F9FCDA0B24D6318E1B61F76DA225C1FA91F8DF06A"
 set "PS1=%~dp0tools\install.ps1"
 if exist "%PS1%" goto verify
 set "URL=https://raw.githubusercontent.com/Kochan29k/spotify-anticensor-addons/main/tools/install.ps1"

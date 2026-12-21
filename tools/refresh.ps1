@@ -36,6 +36,7 @@ $indexRows = foreach ($x in (Get-Content $data -Raw -Encoding UTF8 | ConvertFrom
     id = $trackId
     t  = [string]$x.t
     a  = @($x.a | ForEach-Object { [string]$_ })
+    v  = @($x.v | ForEach-Object { [string]$_ } | Where-Object { $_ })
     u  = [string]$x.url
   }
 }
@@ -394,7 +395,7 @@ function acRenderTrackReviewManager(){
   root.querySelector("[data-ac-review-count]").textContent=String(queue.length);
   var outsideCount=document.getElementById("ac-review-count-label");if(outsideCount)outsideCount.textContent=String(queue.length);
   list.textContent="";
-  if(!queue.length){var empty=document.createElement("div");empty.textContent="Список пуст. Добавьте текущий трек для ручной проверки.";empty.style.cssText="padding:18px;color:#b3b3b3;text-align:center";list.appendChild(empty);return}
+  if(!queue.length){var empty=document.createElement("div");empty.textContent="Список пуст. Добавьте текущий трек для диагностики.";empty.style.cssText="padding:18px;color:#b3b3b3;text-align:center";list.appendChild(empty);return}
   queue.forEach(function(item){
     var card=document.createElement("article");card.style.cssText="padding:10px;border-bottom:1px solid #444";
     var row=document.createElement("div");row.style.cssText="display:flex;align-items:center;gap:8px;flex-wrap:wrap";
@@ -403,9 +404,11 @@ function acRenderTrackReviewManager(){
     var artist=document.createElement("div");artist.textContent=(Array.isArray(item.artists)?item.artists:[]).join(", ")+" · "+(item.spotifyTrackId||"");artist.style.cssText="color:#b3b3b3;font-size:11px;margin-top:3px;overflow-wrap:anywhere";
     info.appendChild(name);info.appendChild(artist);row.appendChild(info);
     var open=document.createElement("a");open.href="spotify:track:"+encodeURIComponent(item.spotifyTrackId||"");open.textContent="Открыть";open.title="Открыть трек в Spotify";open.style.cssText="border:1px solid #777;border-radius:14px;padding:5px 9px;color:#fff;text-decoration:none;white-space:nowrap";
+    var toReview=document.createElement("button");toReview.type="button";toReview.textContent="В Track Review";toReview.style.cssText="border:1px solid #777;border-radius:14px;padding:5px 9px;background:transparent;color:#fff;cursor:pointer";
+    toReview.addEventListener("click",function(){var api=window.__AC_INTEGRATION_API;if(!api||!api.exportDiagnosticsEntry){Spicetify.showNotification("Модуль обмена недоступен");return}api.exportDiagnosticsEntry(item.spotifyTrackId)});
     var remove=document.createElement("button");remove.type="button";remove.textContent="Удалить";remove.style.cssText="border:1px solid #777;border-radius:14px;padding:5px 9px;background:transparent;color:#fff;cursor:pointer";
     remove.addEventListener("click",function(){var next=acReadTrackReviewQueue().filter(function(entry){return entry.spotifyTrackId!==item.spotifyTrackId});localStorage.setItem(AC_TRACK_REVIEW_KEY,JSON.stringify(next));acRenderTrackReviewManager()});
-    row.appendChild(open);row.appendChild(remove);card.appendChild(row);
+    row.appendChild(open);row.appendChild(toReview);row.appendChild(remove);card.appendChild(row);
     var more=document.createElement("details");more.style.cssText="margin-top:7px;color:#b3b3b3";
     var summary=document.createElement("summary");summary.textContent="Подробнее";summary.style.cursor="pointer";
     var detail=document.createElement("div");detail.style.cssText="display:grid;gap:8px;padding:9px 0 2px;font-size:11px;line-height:16px";
@@ -427,19 +430,19 @@ function acRenderTrackReviewManager(){
 }
 function acOpenTrackReviewManager(){
   var old=acTrackReviewManager();if(old){old.remove();return}
-  var root=document.createElement("div");root.id="ac-track-review-manager";root.setAttribute("role","dialog");root.setAttribute("aria-label","Список треков для ручной проверки");
+  var root=document.createElement("div");root.id="ac-track-review-manager";root.setAttribute("role","dialog");root.setAttribute("aria-label","Список треков для диагностики");
   root.style.cssText="position:fixed;inset:0;z-index:10003;display:flex;align-items:center;justify-content:center;padding:20px;background:#0009;font:12px SpotifyCircular,Arial,sans-serif";
   var panel=document.createElement("div");panel.style.cssText="width:min(620px,100%);max-height:85vh;display:flex;flex-direction:column;padding:16px;background:#282828;color:#fff;border:1px solid #555;border-radius:9px;box-shadow:0 8px 24px #000b";
   var head=document.createElement("div");head.style.cssText="display:flex;align-items:center;gap:8px;margin-bottom:12px";
-  var title=document.createElement("strong");title.textContent="Треки для ручной проверки";title.style.cssText="font-size:15px;flex:1";
+  var title=document.createElement("strong");title.textContent="Треки для диагностики";title.style.cssText="font-size:15px;flex:1";
   var count=document.createElement("span");count.setAttribute("data-ac-review-count","");count.style.cssText="color:#b3b3b3";
   var close=document.createElement("button");close.type="button";close.textContent="×";close.setAttribute("aria-label","Закрыть");close.style.cssText="border:0;background:transparent;color:#b3b3b3;font-size:22px;cursor:pointer";close.addEventListener("click",function(){root.remove()});
   head.appendChild(title);head.appendChild(count);head.appendChild(close);panel.appendChild(head);
   var actions=document.createElement("div");actions.style.cssText="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px";
   var add=document.createElement("button");add.type="button";add.textContent="Добавить текущий трек";add.style.cssText="border:1px solid #777;border-radius:16px;padding:7px 10px;background:transparent;color:#fff;cursor:pointer";
-  add.addEventListener("click",function(){try{acAddCurrentTrackToReviewQueue();Spicetify.showNotification("Трек добавлен в список ручной проверки")}catch(error){Spicetify.showNotification("Не удалось добавить трек: "+String(error&&error.message||error))}});
+  add.addEventListener("click",function(){try{acAddCurrentTrackToReviewQueue();Spicetify.showNotification("Трек добавлен в список диагностики")}catch(error){Spicetify.showNotification("Не удалось добавить трек: "+String(error&&error.message||error))}});
   var clear=document.createElement("button");clear.type="button";clear.textContent="Очистить список";clear.style.cssText="border:1px solid #777;border-radius:16px;padding:7px 10px;background:transparent;color:#fff;cursor:pointer";
-  clear.addEventListener("click",function(){var queue=acReadTrackReviewQueue();if(!queue.length)return;if(!confirm("Удалить все "+queue.length+" треков из списка ручной проверки?"))return;localStorage.removeItem(AC_TRACK_REVIEW_KEY);acRenderTrackReviewManager();Spicetify.showNotification("Список ручной проверки очищен")});
+  clear.addEventListener("click",function(){var queue=acReadTrackReviewQueue();if(!queue.length)return;if(!confirm("Удалить все "+queue.length+" треков из списка диагностики?"))return;localStorage.removeItem(AC_TRACK_REVIEW_KEY);acRenderTrackReviewManager();Spicetify.showNotification("Список диагностики очищен")});
   actions.appendChild(add);actions.appendChild(clear);panel.appendChild(actions);
   var list=document.createElement("div");list.setAttribute("data-ac-review-list","");list.style.cssText="min-height:70px;overflow:auto;border:1px solid #444;border-radius:6px";
   panel.appendChild(list);root.appendChild(panel);root.addEventListener("click",function(event){if(event.target===root)root.remove()});document.body.appendChild(root);acRenderTrackReviewManager()
@@ -507,12 +510,13 @@ function toggleAcSettings(){
   checkbox("highlightFakeE","Цвет отдельной E и EXPLT-метки");
   subhead("Обновление баз");
   var behavior=document.createElement("select");behavior.style.cssText="background:#3e3e3e;color:#fff;border:1px solid #777;border-radius:4px;padding:5px";[["ask","Спрашивать перед обновлением"],["auto","Обновлять автоматически"]].forEach(function(item){var option=document.createElement("option");option.value=item[0];option.textContent=item[1];behavior.appendChild(option)});behavior.value=window.__AC_INDEX_UPDATER&&window.__AC_INDEX_UPDATER.getBehavior?window.__AC_INDEX_UPDATER.getBehavior():"ask";behavior.addEventListener("change",function(){var updater=window.__AC_INDEX_UPDATER;if(updater&&updater.setBehavior){updater.setBehavior(behavior.value);Spicetify.showNotification(behavior.value==="auto"?"Автообновление включено":"Подтверждение обновлений включено")}});row("Поведение обновлений",behavior);
-  subhead("Базы");
+  subhead("Резервная копия баз");
   var dbButtons=document.createElement("div");dbButtons.style.cssText="display:flex;gap:8px;flex-wrap:wrap";
   function actionButton(text,fn){var b=document.createElement("button");b.type="button";b.textContent=text;b.style.cssText="border:1px solid #777;border-radius:16px;padding:7px 10px;background:transparent;color:#fff;font:inherit;cursor:pointer";b.addEventListener("click",fn);dbButtons.appendChild(b)}
-  actionButton("Экспорт баз",function(){var updater=window.__AC_INDEX_UPDATER;if(!updater){Spicetify.showNotification("Модуль баз недоступен");return}acDownload("anticensor-databases.json",{format:"anticensor-databases",version:1,exportedAt:new Date().toISOString(),snapshot:updater.exportSnapshot()})});
-  actionButton("Импорт баз",function(){acImportFile("Импорт баз","application/json,.json",function(data){if(!data||data.format!=="anticensor-databases"||!data.snapshot)throw new Error("Файл не является экспортом баз AntiCensor");window.__AC_INDEX_UPDATER.importSnapshot(data.snapshot);paintAcSettings(values);Spicetify.showNotification("Базы импортированы")})});
+  actionButton("Скачать копию",function(){var updater=window.__AC_INDEX_UPDATER;if(!updater){Spicetify.showNotification("Модуль баз недоступен");return}acDownload("anticensor-databases.json",{format:"anticensor-databases",version:1,exportedAt:new Date().toISOString(),snapshot:updater.exportSnapshot()})});
+  actionButton("Восстановить копию",function(){acImportFile("Восстановить копию","application/json,.json",function(data){if(!data||data.format!=="anticensor-databases"||!data.snapshot)throw new Error("Файл не является резервной копией баз AntiCensor");if(!confirm("Восстановить копию? Текущая база будет заменена целиком, изменения не публикуются в Git."))return;window.__AC_INDEX_UPDATER.importSnapshot(data.snapshot);paintAcSettings(values);Spicetify.showNotification("Резервная копия восстановлена")})});
   section.appendChild(dbButtons);
+  var dbNote=document.createElement("div");dbNote.textContent="Копия заменяет текущую базу целиком. Для проверки соответствий используйте «Обмен с Track Review».";dbNote.style.cssText="margin-top:8px;color:#b3b3b3;font-size:11px;line-height:15px";section.appendChild(dbNote);
   subhead("Исключения и настройки треков");
   var trackButtons=document.createElement("div");trackButtons.style.cssText="display:flex;gap:8px;flex-wrap:wrap";
   function trackButton(text,fn){var b=document.createElement("button");b.type="button";b.textContent=text;b.style.cssText="border:1px solid #777;border-radius:16px;padding:7px 10px;background:transparent;color:#fff;font:inherit;cursor:pointer";b.addEventListener("click",fn);trackButtons.appendChild(b)}
@@ -535,15 +539,20 @@ function toggleAcSettings(){
   logs.addEventListener("click",function(){try{var report=acCollectDiagnosticReport();if(!report.currentTrack){Spicetify.showNotification("Сейчас не удалось определить играющий трек");return}acDownload("anticensor-track-log-"+new Date().toISOString().replace(/[:.]/g,"-")+".json",report);logs.textContent="Лог скачан";Spicetify.showNotification("Лог текущего трека скачан. Отправьте JSON-файл для проверки.")}catch(error){logs.textContent="Ошибка сбора";console.error("[AntiCensor] Track diagnostic report failed:",error);Spicetify.showNotification("Не удалось собрать лог: "+String(error&&error.message||error))}});
   actions.appendChild(check);actions.appendChild(copy);actions.appendChild(logs);
   var privacy=document.createElement("div");privacy.textContent="Лог содержит данные текущего трека, вариантов замены и URL активного аудио.";privacy.style.cssText="margin-top:8px;color:#b3b3b3;font-size:11px;line-height:15px";section.appendChild(privacy);
-  subhead("Треки для ручной проверки");
+  subhead("Треки для диагностики");
   var reviewActions=document.createElement("div");reviewActions.style.cssText="display:flex;align-items:center;gap:8px;flex-wrap:wrap";
    var reviewCount=document.createElement("span");reviewCount.id="ac-review-count-label";reviewCount.textContent=String(acReadTrackReviewQueue().length);reviewCount.style.cssText="color:#b3b3b3;margin-inline-start:auto";
    var addReview=document.createElement("button");addReview.type="button";addReview.textContent="Добавить текущий трек";addReview.style.cssText="border:1px solid #777;border-radius:16px;padding:7px 10px;background:transparent;color:#fff;font:inherit;cursor:pointer";
-   addReview.addEventListener("click",function(){try{reviewCount.textContent=String(acAddCurrentTrackToReviewQueue());Spicetify.showNotification("Трек добавлен в список ручной проверки")}catch(error){Spicetify.showNotification("Не удалось добавить трек: "+String(error&&error.message||error))}});
+   addReview.addEventListener("click",function(){try{reviewCount.textContent=String(acAddCurrentTrackToReviewQueue());Spicetify.showNotification("Трек добавлен в список диагностики")}catch(error){Spicetify.showNotification("Не удалось добавить трек: "+String(error&&error.message||error))}});
    var manageReview=document.createElement("button");manageReview.type="button";manageReview.textContent="Открыть список";manageReview.style.cssText="border:1px solid #777;border-radius:16px;padding:7px 10px;background:transparent;color:#fff;font:inherit;cursor:pointer";manageReview.addEventListener("click",acOpenTrackReviewManager);
-   var exportReview=document.createElement("button");exportReview.type="button";exportReview.textContent="Экспорт списка";exportReview.style.cssText="border:1px solid #777;border-radius:16px;padding:7px 10px;background:transparent;color:#fff;font:inherit;cursor:pointer";
-   exportReview.addEventListener("click",function(){var queue=acReadTrackReviewQueue();acDownload("anticensor-track-review-queue.json",{format:"anticensor-track-review-queue",version:1,exportedAt:new Date().toISOString(),entries:queue});Spicetify.showNotification("Список для ручной проверки экспортирован")});
-   reviewActions.appendChild(addReview);reviewActions.appendChild(manageReview);reviewActions.appendChild(exportReview);reviewActions.appendChild(reviewCount);section.appendChild(reviewActions);
+   var exportTR=document.createElement("button");exportTR.type="button";exportTR.textContent="Экспорт в Track Review";exportTR.style.cssText="border:1px solid #777;border-radius:16px;padding:7px 10px;background:transparent;color:#fff;font:inherit;cursor:pointer";
+   exportTR.addEventListener("click",function(){var api=window.__AC_INTEGRATION_API;if(!api||!api.exportDiagnosticsQueue){Spicetify.showNotification("Модуль обмена недоступен");return}api.exportDiagnosticsQueue()});
+   var exportReview=document.createElement("button");exportReview.type="button";exportReview.textContent="Экспорт для багрепорта";exportReview.style.cssText="border:1px solid #777;border-radius:16px;padding:7px 10px;background:transparent;color:#fff;font:inherit;cursor:pointer";
+   exportReview.addEventListener("click",function(){var queue=acReadTrackReviewQueue();acDownload("anticensor-track-review-queue.json",{format:"anticensor-track-review-queue",version:1,exportedAt:new Date().toISOString(),entries:queue});Spicetify.showNotification("Диагностический список экспортирован")});
+   var importReview=document.createElement("button");importReview.type="button";importReview.textContent="Импорт диагностики";importReview.style.cssText="border:1px solid #777;border-radius:16px;padding:7px 10px;background:transparent;color:#fff;font:inherit;cursor:pointer";
+   importReview.addEventListener("click",function(){var api=window.__AC_INTEGRATION_API;if(!api||!api.importDiagnostics){Spicetify.showNotification("Модуль обмена недоступен");return}acImportFile("Импорт диагностики","application/json,.json",function(data){api.importDiagnostics(data);reviewCount.textContent=String(acReadTrackReviewQueue().length)})});
+   reviewActions.appendChild(addReview);reviewActions.appendChild(manageReview);reviewActions.appendChild(exportTR);reviewActions.appendChild(exportReview);reviewActions.appendChild(importReview);reviewActions.appendChild(reviewCount);section.appendChild(reviewActions);
+   var diagNote=document.createElement("div");diagNote.textContent="«В Track Review» преобразует диагностические записи в очередь проверки. Для отчёта об ошибке используйте экспорт для багрепорта.";diagNote.style.cssText="margin-top:8px;color:#b3b3b3;font-size:11px;line-height:15px";section.appendChild(diagNote);
    section.appendChild(actions);p.appendChild(section);document.body.appendChild(p);paintAcSettings(values);paintSettingsActions();
 }
 function paintAcSettings(values){var d=acSettingsStatus();Object.keys(values).forEach(function(k){values[k].textContent=d[k]})}
@@ -808,8 +817,12 @@ if ($js.Contains('FIXM') -or $js.Contains('setMute(false)')) {
 
 $badges = [IO.File]::ReadAllText((Join-Path $root 'extensions\AntiCensorBadges.js'), [Text.Encoding]::UTF8)
 $js += "`n" + $badges
-$js = 'window.__AC_VERSION="1.3.1";' + "`n" + $js
+# Обмен очередью и решениями с Spotify Track Review: docs/integration-contract.md.
+$integration = [IO.File]::ReadAllText((Join-Path $root 'extensions\AntiCensorIntegration.js'), [Text.Encoding]::UTF8)
+$js += "`n" + $integration
+$js = 'window.__AC_VERSION="1.3.2";' + "`n" + $js
 if ($js.Length -lt 100000 -or -not $js.Contains('window.__AC_INDEX=MI')) { throw 'Generated AntiCensor.js failed validation' }
+if (-not $js.Contains('window.__AC_INTEGRATION')) { throw 'Integration module missing from generated AntiCensor.js' }
 $tempExt = "$ext.tmp-$([Guid]::NewGuid().ToString('N'))"
 [IO.File]::WriteAllText($tempExt, $js, [Text.UTF8Encoding]::new($false))
 $node = Get-Command node -ErrorAction SilentlyContinue

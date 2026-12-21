@@ -16,7 +16,7 @@ $ProgressPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 
 $raw = "https://raw.githubusercontent.com/$Repo/main"
-$releaseTag = 'v1.3.1'
+$releaseTag = 'v1.3.2'
 $zip = "https://codeload.github.com/$Repo/zip/refs/tags/$releaseTag"
 $dst = Join-Path $env:LOCALAPPDATA 'AntiCensorAddons'
 $spicetifyDir = Join-Path $env:LOCALAPPDATA 'spicetify'

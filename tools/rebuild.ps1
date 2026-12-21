@@ -17,6 +17,31 @@ function Norm([string]$s) {
   return ([regex]::Replace($s, '\s+', ' ')).Trim()
 }
 
+function AddMarker($list, [string]$s, [string]$key, [string]$pattern) {
+  if ([regex]::IsMatch($s, $pattern) -and -not $list.Contains($key)) { $list.Add($key) }
+}
+
+function Markers([string]$value) {
+  if (-not $value) { return @() }
+  $s = $value.ToLowerInvariant().Normalize([Text.NormalizationForm]::FormD)
+  $s = [regex]::Replace($s, '\p{Mn}', '')
+  $out = New-Object System.Collections.Generic.List[string]
+  AddMarker $out $s 'remix' '\bremix\b|\brmx\b'
+  AddMarker $out $s 'live' '\blive\b'
+  AddMarker $out $s 'acoustic' '\bacoustic\b|\bunplugged\b'
+  AddMarker $out $s 'instrumental' '\binstrumental\b'
+  AddMarker $out $s 'karaoke' '\bkaraoke\b'
+  AddMarker $out $s 'cover' '\bcover\b'
+  AddMarker $out $s 'radio edit' '\bradio edit\b'
+  AddMarker $out $s 'remaster' '\bremaster(ed)?\b'
+  AddMarker $out $s 'sped up' '\bsped up\b|\bspeed up\b'
+  AddMarker $out $s 'slowed' '\bslowed\b'
+  AddMarker $out $s 'extended' '\bextended\b'
+  AddMarker $out $s 'demo' '\bdemo\b'
+  AddMarker $out $s 'edit' '\bedit\b'
+  return @($out)
+}
+
 $meta = @{}
 $urls = @{}
 
@@ -24,7 +49,7 @@ function AddMeta([string]$id, [string]$title, [string[]]$artists) {
   $t = Norm $title
   $a = @($artists | ForEach-Object { Norm $_ } | Where-Object { $_ -ne '' })
   if (-not $t -or $a.Count -eq 0) { return }
-  if (-not $meta.ContainsKey($id)) { $meta[$id] = @{ t = $t; a = $a } }
+  if (-not $meta.ContainsKey($id)) { $meta[$id] = @{ t = $t; a = $a; v = @(Markers $title) } }
 }
 
 # метаданные: название и исполнители из README баз
@@ -85,7 +110,7 @@ foreach ($id in $meta.Keys) {
       $url.Scheme -ne 'https' -or $url.Host -ne 'raw.githubusercontent.com') {
     throw "Refusing unapproved replacement URL for track $id"
   }
-  $out.Add([pscustomobject]@{ id = [string]$id; t = $meta[$id].t; a = @($meta[$id].a); url = $url.AbsoluteUri })
+  $out.Add([pscustomobject]@{ id = [string]$id; t = $meta[$id].t; a = @($meta[$id].a); v = @($meta[$id].v); url = $url.AbsoluteUri })
 }
 "matched: $($out.Count)"
 

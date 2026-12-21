@@ -12,33 +12,109 @@ function NR(value) {
     .replace(/[^\p{L}\p{Nd}]+/gu, " ")
     .replace(/\s+/g, " ").trim();
 }
+function TL(value) {
+  var map = {
+    "а":"a","б":"b","в":"v","г":"g","д":"d","е":"e","ё":"e","ж":"zh","з":"z","и":"i","й":"y",
+    "к":"k","л":"l","м":"m","н":"n","о":"o","п":"p","р":"r","с":"s","т":"t","у":"u","ф":"f",
+    "х":"kh","ц":"ts","ч":"ch","ш":"sh","щ":"shch","ъ":"","ы":"y","ь":"","э":"e","ю":"yu","я":"ya",
+    "і":"i","ї":"i","є":"e","ґ":"g"
+  };
+  return String(value || "").replace(/[\u0400-\u04FF]/g, function (ch) {
+    return map[ch] !== undefined ? map[ch] : ch;
+  });
+}
+function TS(value) {
+  return TL(value)
+    .replace(/shch/g, "sh").replace(/kh/g, "h").replace(/ts/g, "c").replace(/zh/g, "z")
+    .replace(/ch/g, "c").replace(/yu/g, "u").replace(/ya/g, "a").replace(/yo/g, "e")
+    .replace(/ph/g, "f").replace(/[jqw]/g, function (ch) { return ch === "j" ? "i" : ch === "q" ? "k" : "v"; })
+    .replace(/y/g, "i").replace(/[^a-z0-9]+/g, "").replace(/(.)\1+/g, "$1");
+}
+function TKey(value) { return TS(NR(value)); }
+function VM(value) {
+  var s = (value || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  var out = [];
+  function add(key, re) { if (re.test(s) && out.indexOf(key) < 0) out.push(key); }
+  add("remix", /\bremix\b|\brmx\b/);
+  add("live", /\blive\b/);
+  add("acoustic", /\bacoustic\b|\bunplugged\b/);
+  add("instrumental", /\binstrumental\b/);
+  add("karaoke", /\bkaraoke\b/);
+  add("cover", /\bcover\b/);
+  add("radio edit", /\bradio edit\b/);
+  add("remaster", /\bremaster(ed)?\b/);
+  add("sped up", /\bsped up\b|\bspeed up\b/);
+  add("slowed", /\bslowed\b/);
+  add("extended", /\bextended\b/);
+  add("demo", /\bdemo\b/);
+  add("edit", /\bedit\b/);
+  return out;
+}
+function VC(left, right) {
+  var a = Array.isArray(left) ? left.filter(Boolean) : [];
+  var b = Array.isArray(right) ? right.filter(Boolean) : [];
+  if (!a.length && !b.length) return true;
+  if (!a.length || !b.length || a.length !== b.length) return false;
+  return a.every(function (item) { return b.indexOf(item) >= 0; });
+}
+var MTT = new Map();
 function indexTracks() {
   MT.clear();
+  MTT.clear();
   tracksById.clear();
   for (const track of MI) {
     if (track.id) tracksById.set(String(track.id), track);
     const title = NR(track.t);
     if (!MT.has(title)) MT.set(title, []);
     MT.get(title).push(track);
+    const translit = TKey(track.t);
+    if (!MTT.has(translit)) MTT.set(translit, []);
+    MTT.get(translit).push(track);
   }
 }
 indexTracks();
 function LA(item, spotifyId) {
   if (!item || !item.name) return null;
   if (spotifyMatchRows.get(String(spotifyId || ""))?.status === "Не совпадает") return null;
+  if (typeof window.__AC_LOCAL_DECISION_LOOKUP === "function") {
+    const localResult = window.__AC_LOCAL_DECISION_LOOKUP(item, String(spotifyId || ""));
+    if (localResult !== undefined) return localResult;
+  }
   const mappedId = spotifyMatches.get(spotifyId);
   const mappedTrack = mappedId && tracksById.get(mappedId);
   if (mappedTrack && mappedTrack.u) return mappedTrack.u;
   const artists = (item.artists || []).map(artist => NR(artist && artist.name)).filter(Boolean);
   if (!artists.length) return null;
   const title = NR(item.name);
-  const matchesArtist = track => Array.isArray(track.a) && track.a.some(artist => artists.includes(NR(artist)));
-  let candidates = (MT.get(title) || []).filter(matchesArtist);
+  const markers = VM(item.name);
+  const primaryArtist = artists[0];
+  const artistKey = value => TKey(value);
+  const artistMatches = (left, right) => left === right || artistKey(left) === artistKey(right);
+  const matchesArtist = track => Array.isArray(track.a) && track.a.some(artist => {
+    const candidate = NR(artist);
+    return artists.some(itemArtist => artistMatches(candidate, itemArtist));
+  });
+  const matchesVersion = track => VC(markers, track.v);
+  const preferPrimary = list => {
+    if (!primaryArtist) return list;
+    const primary = list.filter(track => Array.isArray(track.a) && NR(track.a[0]) === primaryArtist);
+    return primary.length ? primary : list;
+  };
+  let candidates = (MT.get(title) || []).filter(function (track) {
+    return matchesArtist(track) && matchesVersion(track);
+  });
+  if (candidates.length) candidates = preferPrimary(candidates);
+  if (!candidates.length) {
+    candidates = (MTT.get(TKey(item.name)) || []).filter(function (track) {
+      return matchesArtist(track) && matchesVersion(track);
+    });
+    if (candidates.length) candidates = preferPrimary(candidates);
+  }
   if (!candidates.length && /\*+/.test(item.name)) {
     const parts = item.name.split(/\*+/).map(NR);
     if (parts.some(Boolean)) {
       candidates = MI.filter(track => {
-        if (!matchesArtist(track)) return false;
+        if (!matchesArtist(track) || !matchesVersion(track)) return false;
         const candidate = NR(track.t);
         let position = 0;
         for (const part of parts) {
@@ -49,6 +125,7 @@ function LA(item, spotifyId) {
         }
         return !parts[parts.length - 1] || candidate.endsWith(parts[parts.length - 1]);
       });
+      if (candidates.length) candidates = preferPrimary(candidates);
     }
   }
   const urls = [...new Set(candidates.map(track => track.u).filter(Boolean))];

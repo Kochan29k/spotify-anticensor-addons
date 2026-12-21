@@ -5,6 +5,8 @@ Themes/
 # сборка
 *.log
 .tmp/
+extensions/*.tmp-*
+opencode.json
 
 # локальные учётные данные и результаты проверки Spotify
 .env
