@@ -1,14 +1,14 @@
 [
   {
     "name": "AntiCensor — замена цензуры",
-    "description": "AntiCensor для Spotify Desktop (Windows/macOS) и отдельный iOS-проект EeveeAntiCensor от Roylax1337; Android и браузерная версия в планах.",
-    "preview": "docs/anticensor-panel-1.3.3.png",
+    "description": "Версии треков без цензуры в Spotify Desktop. Переключайте звук через EXPLT, отмечайте замены и проверяйте плейлисты в Scanner.",
+    "preview": "docs/marketplace-vinyl.png",
     "main": "extensions/AntiCensor.js",
     "readme": "docs/readme-anticensor.md",
     "authors": [
       { "name": "Kochan29k", "url": "https://github.com/Kochan29k" },
       { "name": "vvertax", "url": "https://github.com/vvertax" }
     ],
-    "tags": ["spotify", "explicit", "censor", "anticensor", "macos", "ios"]
+    "tags": ["spotify", "explicit", "censor", "anticensor", "windows", "macos", "scanner"]
   }
 ]
