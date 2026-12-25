@@ -1,3 +1,5 @@
+![AntiCensor — музыка без цензуры](docs/anticensor-vinyl.png)
+
 # AntiCensor Add-ons для Spotify
 
 [Инструкция](docs/guide.md) · [Дорожная карта](ROADMAP.md) · [Разработка](docs/maintainer.md) · [Выпуск](docs/release-plan.md)
