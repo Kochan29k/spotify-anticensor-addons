@@ -3,7 +3,8 @@
 # -NoInstall — только собрать extensions/AntiCensor.js, не трогая Spicetify.
 param(
   [switch]$NoInstall,
-  [switch]$NoApply
+  [switch]$NoApply,
+  [switch]$UseExistingIndex
 )
 
 $ErrorActionPreference = 'Stop'
@@ -15,12 +16,16 @@ $data = Join-Path $root 'data\merged.json'
 $spicetify = "$env:LOCALAPPDATA\spicetify\spicetify.exe"
 $target = "$env:LOCALAPPDATA\spicetify\Extensions"
 
-& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'rebuild.ps1')
-if ($LASTEXITCODE -ne 0) { throw 'Index rebuild failed' }
+if (-not $UseExistingIndex) {
+  & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'rebuild.ps1')
+  if ($LASTEXITCODE -ne 0) { throw 'Index rebuild failed' }
+}
 
 # Индекс сериализуем как JSON, не собираем исполняемый JS из значений источника.
+$sourceIds = [Collections.Generic.HashSet[string]]::new()
 $indexRows = foreach ($x in (Get-Content $data -Raw -Encoding UTF8 | ConvertFrom-Json)) {
   $trackId = [string]$x.id
+  if (-not $sourceIds.Add($trackId)) { throw "Duplicate source track ID: $trackId" }
   $trackUrl = [Uri]$null
   if ($trackId -notmatch '^\d+$') { throw "Invalid source track ID: $trackId" }
   if (-not [Uri]::TryCreate([string]$x.url, [UriKind]::Absolute, [ref]$trackUrl) -or
@@ -32,19 +37,36 @@ $indexRows = foreach ($x in (Get-Content $data -Raw -Encoding UTF8 | ConvertFrom
       @($x.a | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) }).Count -eq 0) {
     throw "Invalid title or artist list for source track $trackId"
   }
-  [ordered]@{
+  $row = [ordered]@{
     id = $trackId
     t  = [string]$x.t
     a  = @($x.a | ForEach-Object { [string]$_ })
     v  = @($x.v | ForEach-Object { [string]$_ } | Where-Object { $_ })
     u  = [string]$x.url
   }
+  if ($null -ne $x.duration_ms) {
+    if (($x.duration_ms -isnot [int] -and $x.duration_ms -isnot [long]) -or
+        $x.duration_ms -le 0 -or $x.duration_ms -gt 86400000) { throw "Invalid duration for $trackId" }
+    $row.duration_ms = [int]$x.duration_ms
+  }
+  $row
 }
 $rows = @($indexRows)
 $indexJson = ConvertTo-Json -InputObject $rows -Depth 8 -Compress
 $buildVer = [string](Get-Content (Join-Path $root 'data\index.json') -Raw | ConvertFrom-Json).v
+$rulesHash = (Get-FileHash -LiteralPath (Join-Path $root 'data\spotify-matches.json') -Algorithm SHA256).Hash.Substring(0,12)
+$buildVer += '-1.3.3-' + $rulesHash
 $index = 'var MI=' + $indexJson + ';window.__AC_INDEX=MI;'
 $spotifyMatches = Get-Content (Join-Path $root 'data\spotify-matches.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$spotifyIds = [Collections.Generic.HashSet[string]]::new()
+foreach ($entry in $spotifyMatches) {
+  if ($entry.spotify_id -cnotmatch '^[A-Za-z0-9]{22}$' -or -not $spotifyIds.Add($entry.spotify_id)) {
+    throw "Invalid or duplicate Spotify ID: $($entry.spotify_id)"
+  }
+  if (-not $sourceIds.Contains($entry.yandex_id)) {
+    throw "Missing source for Spotify ID: $($entry.spotify_id)"
+  }
+}
 $index += 'var SPOTIFY_MATCHES=' + (ConvertTo-Json -InputObject @($spotifyMatches) -Depth 5 -Compress) + ';'
 if ($rows.Count -lt 100) { throw "Refusing to build an unusually small index: $($rows.Count) entries" }
 "entries: $($rows.Count)"
@@ -125,22 +147,6 @@ function restoreRepIcon(){
   mb.removeAttribute("data-ac-st");
   mb.title=mb.getAttribute("data-ac-title")||"",mb.removeAttribute("data-ac-title");
 }
-function acInstallAudioMimeFallback(audio,url,generation){
-  if(!audio||!url||!/^https:\/\/raw\.githubusercontent\.com\//i.test(url))return;
-  audio.addEventListener("error",function(){
-    if(generation!==GEN||audio!==r||audio.dataset.acMimeRetry==="1"||!audio.error||audio.error.code!==4)return;
-    audio.dataset.acMimeRetry="1";
-    var resumeAt=audio.currentTime||0,source=document.createElement("source");
-    source.src=url;source.type="audio/mp4";
-    audio.addEventListener("canplay",function resumeReplacement(){
-      audio.removeEventListener("canplay",resumeReplacement);
-      if(generation!==GEN||audio!==r)return;
-      try{if(resumeAt>0)audio.currentTime=resumeAt}catch(e){}
-      try{if(Spicetify.Player.isPlaying())audio.play().catch(function(error){console.warn("[AntiCensor] M4A resume failed:",error)})}catch(error){console.warn("[AntiCensor] M4A resume failed:",error)}
-    });
-    audio.removeAttribute("src");audio.replaceChildren(source);audio.load();
-  });
-}
 function repGrad(a){var color=acColorFor("highlightVolume");return "linear-gradient(to right,"+color+" 0%,"+color+" "+(a*100)+"%,color-mix(in srgb,"+color+" 25%,transparent) "+(a*100)+"%,color-mix(in srgb,"+color+" 25%,transparent) 100%)"}
 function volTrace(type,value,position){try{if(localStorage.getItem("ac_volume_trace_enabled")!=="1")return;var rows=JSON.parse(localStorage.getItem("ac_volume_trace")||"[]");rows.push({time:new Date().toISOString(),type:type,id:v(),native:(function(){try{return Spicetify.Player.getVolume()}catch(e){return null}})(),base:u,replacement:r?r.volume:null,muted:r?!!r.muted:null,value:value,position:position||null});if(rows.length>1000)rows.splice(0,rows.length-1000);localStorage.setItem("ac_volume_trace",JSON.stringify(rows))}catch(e){}}
 window.__AC_VOLUME_TRACE={enable:function(){localStorage.setItem("ac_volume_trace_enabled","1");localStorage.removeItem("ac_volume_trace");console.info("[AntiCensor] volume trace enabled")},disable:function(){localStorage.setItem("ac_volume_trace_enabled","0");console.info("[AntiCensor] volume trace disabled")},clear:function(){localStorage.removeItem("ac_volume_trace");console.info("[AntiCensor] volume trace cleared")},read:function(){return JSON.parse(localStorage.getItem("ac_volume_trace")||"[]")},export:function(){var text=JSON.stringify(this.read(),null,2);console.log(text);return text}};
@@ -188,7 +194,7 @@ function rmsPopup(){return document.getElementById("ac-rms-popup")}
 function rmsPaintValues(){var id=v(),playing=false;try{playing=!!Spicetify.Player.isPlaying()}catch(e){}var enabled=!!(playing&&id&&swapUrl()),roots=[rmsPopup(),acSettingsPopup()].filter(Boolean);if(!roots.length)roots=[document];roots.forEach(function(p){var g=p.querySelector("[data-rms-global]"),t=p.querySelector("[data-rms-track]"),gv=p.querySelector("[data-rms-global-value]"),tv=p.querySelector("[data-rms-track-value]"),row=p.querySelector("[data-rms-track-row]");if(g){g.value=String(rmsGlobal());if(gv){var value=rmsGlobal().toFixed(1);if(gv.tagName==="INPUT"){if(document.activeElement!==gv)gv.value=value}else gv.textContent=rmsLabel(rmsGlobal())}}if(t){t.disabled=!enabled;t.value=String(rmsTrack(id));if(tv){var trackValue=rmsTrack(id).toFixed(1);if(tv.tagName==="INPUT"){if(document.activeElement!==tv)tv.value=trackValue}else tv.textContent=rmsLabel(rmsTrack(id))}if(row){row.style.opacity=enabled?"1":"0.45";row.title=enabled?"Настройка громкости для текущего трека":"Для этого трека нет доступной замены"}}})}
 function rmsClose(){var p=rmsPopup();if(p)p.remove()}
 function rmsOpen(){var old=rmsPopup();if(old){old.remove();return}var b=document.getElementById("ac-rms")||document.getElementById("ac-settings-rms");if(!b)return;var p=document.createElement("div");p.id="ac-rms-popup";p.style.cssText="position:fixed;z-index:10000;width:280px;padding:16px;background:#282828;color:#fff;border-radius:8px;box-shadow:0 8px 24px #000b;font:12px SpotifyCircular,Arial,sans-serif;box-sizing:border-box";p.innerHTML='<div style="font-size:14px;font-weight:700;line-height:20px;margin-bottom:12px">Нормализация громкости</div><label style="display:block;color:#fff;font-weight:700;margin:9px 0 6px">Общая для замен</label><div style="display:flex;align-items:center;gap:8px"><input data-rms-global type="range" min="-12" max="12" step="0.1" style="flex:1;accent-color:#1ed760"><input data-rms-global-value type="number" min="-12" max="12" step="0.1" style="width:58px;background:#3e3e3e;border:1px solid #777;border-radius:3px;color:#fff;padding:3px;text-align:right"><span>dB</span></div><button data-rms-reset-global type="button" style="margin-top:7px;border:0;border-radius:4px;padding:5px 9px;background:#535353;color:#fff;font:inherit;cursor:pointer">Reset</button><label style="display:block;color:#fff;font-weight:700;margin:14px 0 6px">Текущий трек</label><div style="display:flex;align-items:center;gap:8px"><input data-rms-track type="range" min="-12" max="12" step="0.1" style="flex:1;accent-color:#1ed760"><input data-rms-track-value type="number" min="-12" max="12" step="0.1" style="width:58px;background:#3e3e3e;border:1px solid #777;border-radius:3px;color:#fff;padding:3px;text-align:right"><span>dB</span></div><button data-rms-reset-track type="button" style="margin-top:7px;border:0;border-radius:4px;padding:5px 9px;background:#535353;color:#fff;font:inherit;cursor:pointer">Reset</button><div style="margin-top:12px;color:#b3b3b3;line-height:16px">0 dB — без изменения<br>Диапазон: −12…+12 dB</div>';document.body.appendChild(p);var box=b.getBoundingClientRect(),width=280,left=Math.max(8,Math.min(window.innerWidth-width-8,box.left+box.width/2-width/2));p.style.left=left+"px";p.style.bottom=Math.max(8,window.innerHeight-box.top+8)+"px";var g=p.querySelector("[data-rms-global]"),t=p.querySelector("[data-rms-track]"),gv=p.querySelector("[data-rms-global-value]"),tv=p.querySelector("[data-rms-track-value]");g.addEventListener("input",function(){rmsSave(g.value,v(),rmsTrack(v()));rmsApply()});gv.addEventListener("change",function(){var n=Math.max(-12,Math.min(12,parseFloat(gv.value)||0));rmsSave(n,v(),rmsTrack(v()));rmsApply()});t.addEventListener("input",function(){rmsSave(rmsGlobal(),v(),t.value);rmsApply()});tv.addEventListener("change",function(){var n=Math.max(-12,Math.min(12,parseFloat(tv.value)||0));rmsSave(rmsGlobal(),v(),n);rmsApply()});p.querySelector("[data-rms-reset-global]").addEventListener("click",function(){rmsSave(0,v(),rmsTrack(v()));rmsApply()});p.querySelector("[data-rms-reset-track]").addEventListener("click",function(){rmsSave(rmsGlobal(),v(),0);rmsApply()});rmsPaintValues()}
-function openRmsSettings(){var p=acSettingsPopup();if(!p){toggleAcSettings();p=acSettingsPopup()}if(p){var slider=p.querySelector("[data-rms-global]");if(slider){var row=slider.closest("details");if(row)row.open=true;slider.scrollIntoView({block:"center",behavior:"smooth"})}}}
+function openRmsSettings(){var p=acSettingsPopup();if(!p){toggleAcSettings();p=acSettingsPopup()}if(p){var slider=p.querySelector("[data-rms-global]");if(slider){for(var row=slider.closest("details");row;row=row.parentElement.closest("details"))row.open=true;slider.scrollIntoView({block:"center",behavior:"smooth"})}}}
 function paintRms(){var b=document.getElementById("ac-rms"),prefs=acPrefs();if(b&&!prefs.showRMS){b.remove();b=null}rmsPaintValues();if(b){b.dataset.active=SES?"1":"0";b.style.color=SES?"#e91429":"#1ed760";b.style.borderColor=SES?"#e91429":"#1ed760";b.title="Открыть настройки нормализации громкости (RMS)"}}
 function makeRms(){if(!acPrefs().showRMS){var old=document.getElementById("ac-rms");if(old)old.remove();return null}if(document.getElementById("ac-rms"))return document.getElementById("ac-rms");var b=document.createElement("button");b.id="ac-rms";b.type="button";b.textContent="RMS";b.style.cssText="background:transparent;border:1.5px solid #1ed760;border-radius:4px;color:#1ed760;font-size:10px;font-weight:700;line-height:32px;font-family:inherit;height:32px;min-width:44px;padding:0 6px;margin:0 4px;cursor:pointer;letter-spacing:.4px;display:inline-flex;align-items:center;justify-content:center;flex:none";b.addEventListener("click",function(e){e.preventDefault();e.stopPropagation();rmsOpen()});return b}
 var VGEN=0;
@@ -223,9 +229,21 @@ function setNoSwap(id,disabled){
   Spicetify.showNotification(disabled?"Для этого трека включён оригинал":"Автоматическая замена трека включена");
 }
 function isKnownNoReplace(id){var row=(window.__AC_SPOTIFY_MATCHES||[]).find(function(match){return match.spotify_id===String(id||"")});return !!(row&&row.status==="Не совпадает")}
-var acOriginalLookup=E;E=function(id,db){if(isKnownNoReplace(id))return null;return acOriginalLookup(id,db)}
+var acOriginalLookup=E;E=function(id,db){
+  if(isKnownNoReplace(id)||w().has(id))return;
+  var mapped=spotifyMatches&&spotifyMatches.get(id);
+  var local=window.__AC_LOCAL_DECISION_LOOKUP?.(null,id);
+  if(local!==undefined && !y()[id])return local;
+  if(mapped&&tracksById.has(mapped)){
+    var item=id===v()?Spicetify.Player.data.item:Spicetify.Player.data?.nextItems?.[0];
+    var picked=y()[id]??LA(item||{},id);
+    return window.__AC_REJECTED_PAIR?.(id,picked)?null:picked;
+  }
+  var legacy=acOriginalLookup(id,db);
+  return window.__AC_REJECTED_PAIR?.(id,legacy)?null:legacy
+}
 function swapUrl(){try{var id=v(),db=window.__AC_DB;if(isKnownNoReplace(id))return null;return E(id,db)||(w().has(id)?null:FI())}catch(e){return null}}
-var AC_PREFS_KEY="ac_ui_settings",AC_DEFAULTS={colorEnabled:true,color:"#e91429",opacity:94,buttonBackground:true,showEx:true,showEXPLT:true,showRMS:true,showReviewQuick:true,showBadgeOutline:true,showFakeE:true,highlightEx:true,highlightEXPLT:true,highlightVolume:true,highlightProgress:true,highlightIcons:true,highlightTrackRows:true,highlightBadgeOutline:true,highlightFakeE:true};
+var AC_PREFS_KEY="ac_ui_settings",AC_DEFAULTS={originalWhileLoading:true,colorEnabled:true,color:"#e91429",opacity:94,buttonBackground:true,showEx:true,showEXPLT:true,showRMS:true,showReviewQuick:true,showBadgeOutline:true,showFakeE:true,highlightEx:true,highlightEXPLT:true,highlightVolume:true,highlightProgress:true,highlightIcons:true,highlightTrackRows:true,highlightBadgeOutline:true,highlightFakeE:true};
 function acPrefs(){var p={};try{p=JSON.parse(localStorage.getItem(AC_PREFS_KEY)||"{}")||{}}catch(e){};var d=Object.assign({},AC_DEFAULTS,p);if(!/^#[0-9a-f]{6}$/i.test(d.color))d.color=AC_DEFAULTS.color;d.opacity=isFinite(Number(d.opacity))?Math.max(25,Math.min(100,Number(d.opacity))):AC_DEFAULTS.opacity;Object.keys(AC_DEFAULTS).filter(function(k){return k!=="color"&&k!=="opacity"}).forEach(function(k){d[k]=d[k]!==false});return d}
 function acAccent(){var p=acPrefs();return p.colorEnabled?p.color:"#b3b3b3"}
 function acColorFor(key){var p=acPrefs();return p.colorEnabled&&p[key]===true?p.color:"#b3b3b3"}
@@ -282,7 +300,7 @@ function acCollectDiagnosticReport(){
   var uri=item&&item.uri||"",id=uri.split(":").pop()||null;
   var noReplaceRule=(window.__AC_SPOTIFY_MATCHES||[]).find(function(rule){return rule.spotify_id===String(id||"")&&rule.status==="Не совпадает"})||null;
   var artists=item&&Array.isArray(item.artists)?item.artists.map(function(a){return a&&a.name||""}).filter(Boolean):[];
-  var lookup=null;try{if(item&&window.__AC_LOOKUP_DIAG)lookup=window.__AC_LOOKUP_DIAG(id,item.name,artists)}catch(e){lookup={error:String(e&&e.message||e)}}
+  var lookup=null;try{if(item&&window.__AC_LOOKUP_DIAG)lookup=window.__AC_LOOKUP_DIAG(id,item.name,artists,ACDuration(item))}catch(e){lookup={error:String(e&&e.message||e)}}
   var legacyDb=window.__AC_DB||null,legacyOverrides={},legacyBlacklist=[],legacyUrl=null,overrideUrl=null,legacyTrackCount=null;
   try{legacyOverrides=typeof y==="function"?y():{}}catch(e){}
   try{legacyBlacklist=typeof w==="function"?Array.from(w()):[]}catch(e){}
@@ -341,7 +359,7 @@ function acCollectDiagnosticReport(){
   };
 }
 function acSettingsPopup(){return document.getElementById("ac-settings-popup")}
-function paintSettingsActions(){var ex=document.getElementById("ac-settings-ex"),explt=document.getElementById("ac-settings-explt"),id=v(),available=!!(id&&swapUrl()),excluded=isNoSwap(id),playingReplacement=!!SES;if(ex){ex.disabled=!available;ex.dataset.active=available&&!excluded?"1":"0";ex.textContent=available&&!excluded?"Ex ✓":"Ex";ex.style.color=!available?"#777":excluded?"#fff":acColorFor("highlightEx");ex.style.borderColor=!available?"#777":excluded?"#fff":acColorFor("highlightEx");ex.style.backgroundColor=available&&!excluded?acTint("highlightEx",.18):"transparent"}if(explt){explt.disabled=!available;explt.dataset.active=playingReplacement?"1":"0";explt.textContent=playingReplacement?"EXPLT ✓":"EXPLT";explt.style.color=!available?"#777":playingReplacement?acColorFor("highlightEXPLT"):"#fff";explt.style.borderColor=!available?"#777":playingReplacement?acColorFor("highlightEXPLT"):"#fff";explt.style.backgroundColor=available&&playingReplacement?acTint("highlightEXPLT",.18):"transparent"}}
+function paintSettingsActions(){var ex=document.getElementById("ac-settings-ex"),explt=document.getElementById("ac-settings-explt"),id=v(),available=!!(id&&swapUrl()),excluded=isNoSwap(id),playingReplacement=!!SES;if(ex){ex.disabled=!available;ex.dataset.active=available&&!excluded?"1":"0";ex.textContent=available&&!excluded?"Ex ✓":"Ex";ex.style.color=!available?"#777":excluded?"#fff":acColorFor("highlightEx");ex.style.borderColor=!available?"#777":excluded?"#fff":acColorFor("highlightEx");ex.style.backgroundColor=available&&!excluded?acTint("highlightEx",.18):"transparent"}if(explt){explt.dataset.loading=AC_LOAD?"1":"0";explt.disabled=!available;explt.dataset.active=playingReplacement?"1":"0";explt.textContent=playingReplacement?"EXPLT ✓":"EXPLT";explt.style.color=!available?"#777":playingReplacement?acColorFor("highlightEXPLT"):"#fff";explt.style.borderColor=!available?"#777":playingReplacement?acColorFor("highlightEXPLT"):"#fff";explt.style.backgroundColor=available&&playingReplacement?acTint("highlightEXPLT",.18):"transparent"}}
 var AC_TRACK_REVIEW_KEY="ac_track_review_queue",AC_TRACK_REVIEW_LIMIT=100,AC_REVIEW_AUTO_SEEN=Object.create(null);
 function acReadTrackReviewQueue(){try{var value=JSON.parse(localStorage.getItem(AC_TRACK_REVIEW_KEY)||"[]");return Array.isArray(value)?value:[]}catch(e){return[]}}
 function acAddCurrentTrackToReviewQueue(){
@@ -381,7 +399,7 @@ function acMaybeQueueAmbiguousTrack(){
   try{
     var id=v(),item=Spicetify.Player.data&&Spicetify.Player.data.item;
     if(!id||!item||!Spicetify.Player.isPlaying()||SES||isNoSwap(id)||isKnownNoReplace(id)||swapUrl()||AC_REVIEW_AUTO_SEEN[id])return;
-    var lookup=window.__AC_LOOKUP_DIAG&&window.__AC_LOOKUP_DIAG(id,item.name||"",Array.isArray(item.artists)?item.artists.map(function(artist){return artist&&artist.name||artist}):[]);
+    var lookup=window.__AC_LOOKUP_DIAG&&window.__AC_LOOKUP_DIAG(id,item.name||"",Array.isArray(item.artists)?item.artists.map(function(artist){return artist&&artist.name||artist}):[],ACDuration(item));
     if(!lookup||lookup.reason!=="ambiguous-multiple-replacements"||!(lookup.titleAndArtistCandidates>0)||!(lookup.uniqueReplacementUrls>1))return;
     AC_REVIEW_AUTO_SEEN[id]=true;
     acAddCurrentTrackToReviewQueue();
@@ -454,13 +472,16 @@ function acImportTrackSettings(data){if(!data||typeof data!=="object"||!Array.is
 function toggleAcSettings(){
   var old=acSettingsPopup();if(old){old.remove();return}
   var p=document.createElement("section");p.id="ac-settings-popup";p.setAttribute("role","dialog");p.setAttribute("aria-label","Настройки AntiCensor");
-  p.style.cssText="position:fixed;z-index:10001;right:24px;bottom:88px;width:min(460px,calc(100vw - 32px));min-width:min(320px,calc(100vw - 32px));max-width:90vw;max-height:90vh;resize:both;overflow:hidden;display:flex;flex-direction:column;padding:16px;background:rgba(40,40,40,"+(acPrefs().opacity/100)+");color:#fff;border:1px solid #555;border-radius:8px;box-shadow:0 8px 24px #000b;font:12px SpotifyCircular,Arial,sans-serif;box-sizing:border-box";
-  var head=document.createElement("div");head.style.cssText="display:flex;align-items:center;justify-content:space-between;flex:none;margin-bottom:12px;cursor:move;touch-action:none";
-  var title=document.createElement("strong");title.textContent="Настройки AntiCensor";title.style.fontSize="14px";
+  p.style.cssText="position:fixed;z-index:10001;resize:none;overflow:hidden;display:flex;flex-direction:column;padding:16px;background:rgba(40,40,40,"+(acPrefs().opacity/100)+");color:#fff;border:1px solid #555;border-radius:8px;box-shadow:0 8px 24px #000b;font:12px SpotifyCircular,Arial,sans-serif;box-sizing:border-box";
+  var head=document.createElement("div");head.style.cssText="display:flex;align-items:center;justify-content:space-between;flex:none;gap:10px;margin-bottom:10px;cursor:grab;touch-action:none;user-select:none;-webkit-app-region:no-drag";
+  var title=document.createElement("strong");title.textContent="Настройки AntiCensor";title.style.cssText="font-size:14px;flex:1";
   var close=document.createElement("button");close.type="button";close.textContent="×";close.setAttribute("aria-label","Закрыть");close.style.cssText="border:0;background:transparent;color:#b3b3b3;font-size:22px;cursor:pointer";close.addEventListener("click",function(){p.remove()});
-  head.appendChild(title);head.appendChild(close);p.appendChild(head);
-  head.addEventListener("pointerdown",function(event){if(close.contains(event.target)||event.button!==0)return;var rect=p.getBoundingClientRect(),startX=event.clientX,startY=event.clientY;head.setPointerCapture(event.pointerId);p.style.left=rect.left+"px";p.style.top=rect.top+"px";p.style.right="auto";p.style.bottom="auto";function move(e){p.style.left=Math.max(0,Math.min(window.innerWidth-p.offsetWidth,rect.left+e.clientX-startX))+"px";p.style.top=Math.max(0,Math.min(window.innerHeight-p.offsetHeight,rect.top+e.clientY-startY))+"px"}function stop(){head.removeEventListener("pointermove",move);head.removeEventListener("pointerup",stop);head.removeEventListener("pointercancel",stop)}head.addEventListener("pointermove",move);head.addEventListener("pointerup",stop);head.addEventListener("pointercancel",stop)});
-   var section=document.createElement("div");section.style.cssText="padding:10px 18px 10px 0;border-top:1px solid #444;flex:1 1 auto;max-height:calc(90vh - 90px);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;min-width:0";
+  head.title="Перетащите окно за заголовок. Потяните за край или угол, чтобы изменить размер.";
+  var grip=document.createElement("span");grip.setAttribute("aria-hidden","true");
+  grip.style.cssText="width:12px;height:18px;flex:none;background:radial-gradient(circle,#bbb 1.45px,transparent 1.7px) 0 0/6px 6px";
+  close.title="Закрыть";close.style.width="28px";close.style.height="28px";close.style.lineHeight="24px";
+  head.appendChild(grip);head.appendChild(title);head.appendChild(close);p.appendChild(head);
+   var section=document.createElement("div");section.style.cssText="padding:10px 18px 10px 0;border-top:1px solid #444;flex:1 1 auto;min-height:0;container:ac-settings / inline-size;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;min-width:0";
   var prefs=acPrefs();
    var contentTarget=section;
    function subhead(text){contentTarget=section;var el=document.createElement("div");el.textContent=text;el.style.cssText="font-size:15px;font-weight:700;margin:14px 0 8px";section.appendChild(el)}
@@ -472,6 +493,7 @@ function toggleAcSettings(){
     legend("Ex","ac-settings-ex","Не заменять текущий трек на нецензурную версию.",function(){var id=v();if(id)setNoSwap(id,!isNoSwap(id));paintSettingsActions()});
     legend("EXPLT","ac-settings-explt","Переключает версию трека с цензурной на нецензурную.",function(){toggleSwap();paintSettingsActions()});
     section.appendChild(controls);
+    checkbox("originalWhileLoading","Играть оригинал, пока загружается замена");
     category("Нормализация громкости (RMS)");
     var rmsGlobalRow=document.createElement("div");rmsGlobalRow.style.cssText="display:flex;align-items:center;gap:10px;margin:10px 0";
     var rmsGlobalLabel=document.createElement("span");rmsGlobalLabel.textContent="Общая для замен";rmsGlobalLabel.style.cssText="width:145px;flex:none;color:#ddd";
@@ -487,7 +509,8 @@ function toggleAcSettings(){
     rmsGlobalInput.addEventListener("input",function(){rmsSave(rmsGlobalInput.value,v(),rmsTrack(v()));rmsApply()});
     rmsTrackInput.addEventListener("input",function(){rmsSave(rmsGlobal(),v(),rmsTrackInput.value);rmsApply()});
     rmsPaintValues();
-   category("Интерфейс при замене");
+  var appearanceStart=section.childElementCount;
+  category("Интерфейс при замене");
    checkbox("colorEnabled","Подсвечивать интерфейс при замене");
    checkbox("buttonBackground","Цветная подложка кнопок Ex и EXPLT");
    var color=document.createElement("input");color.type="color";color.value=prefs.color;color.addEventListener("input",function(){acSavePrefs({color:color.value})});row("Цвет подсветки",color);
@@ -508,6 +531,7 @@ function toggleAcSettings(){
   checkbox("highlightTrackRows","Трек в списках и библиотеке");
   checkbox("highlightBadgeOutline","Цвет обводки Explicit");
   checkbox("highlightFakeE","Цвет отдельной E и EXPLT-метки");
+  var databaseStart=section.childElementCount;
   subhead("Обновление баз");
   var behavior=document.createElement("select");behavior.style.cssText="background:#3e3e3e;color:#fff;border:1px solid #777;border-radius:4px;padding:5px";[["ask","Спрашивать перед обновлением"],["auto","Обновлять автоматически"]].forEach(function(item){var option=document.createElement("option");option.value=item[0];option.textContent=item[1];behavior.appendChild(option)});behavior.value=window.__AC_INDEX_UPDATER&&window.__AC_INDEX_UPDATER.getBehavior?window.__AC_INDEX_UPDATER.getBehavior():"ask";behavior.addEventListener("change",function(){var updater=window.__AC_INDEX_UPDATER;if(updater&&updater.setBehavior){updater.setBehavior(behavior.value);Spicetify.showNotification(behavior.value==="auto"?"Автообновление включено":"Подтверждение обновлений включено")}});row("Поведение обновлений",behavior);
   subhead("Резервная копия баз");
@@ -517,13 +541,14 @@ function toggleAcSettings(){
   actionButton("Восстановить копию",function(){acImportFile("Восстановить копию","application/json,.json",function(data){if(!data||data.format!=="anticensor-databases"||!data.snapshot)throw new Error("Файл не является резервной копией баз AntiCensor");if(!confirm("Восстановить копию? Текущая база будет заменена целиком, изменения не публикуются в Git."))return;window.__AC_INDEX_UPDATER.importSnapshot(data.snapshot);paintAcSettings(values);Spicetify.showNotification("Резервная копия восстановлена")})});
   section.appendChild(dbButtons);
   var dbNote=document.createElement("div");dbNote.textContent="Копия заменяет текущую базу целиком. Для проверки соответствий используйте «Обмен с Track Review».";dbNote.style.cssText="margin-top:8px;color:#b3b3b3;font-size:11px;line-height:15px";section.appendChild(dbNote);
+  var exceptionsStart=section.childElementCount;
   subhead("Исключения и настройки треков");
   var trackButtons=document.createElement("div");trackButtons.style.cssText="display:flex;gap:8px;flex-wrap:wrap";
   function trackButton(text,fn){var b=document.createElement("button");b.type="button";b.textContent=text;b.style.cssText="border:1px solid #777;border-radius:16px;padding:7px 10px;background:transparent;color:#fff;font:inherit;cursor:pointer";b.addEventListener("click",fn);trackButtons.appendChild(b)}
   trackButton("Экспорт настроек",function(){acDownload("anticensor-track-settings.json",{format:"anticensor-track-settings",version:1,exportedAt:new Date().toISOString(),settings:acTrackSettings()})});
   trackButton("Импорт настроек",function(){acImportFile("Импорт настроек","application/json,.json",function(data){if(!data||data.format!=="anticensor-track-settings")throw new Error("Файл не является экспортом настроек AntiCensor");acImportTrackSettings(data.settings)})});
   section.appendChild(trackButtons);
-  var label=document.createElement("div");label.textContent="Диагностика";label.style.cssText="font-weight:700;margin-bottom:8px";section.appendChild(label);
+  var diagnosticsStart=section.childElementCount;
   var rows=document.createElement("div");rows.style.cssText="display:grid;grid-template-columns:1fr auto;gap:6px;color:#b3b3b3";
   var values={};
   [["Треков в базе","tracks"],["Ручных соответствий","matches"],["Сборка","build"],["Обновление","check"],["Последняя проверка","checkedAt"]].forEach(function(item){
@@ -554,14 +579,21 @@ function toggleAcSettings(){
    reviewActions.appendChild(addReview);reviewActions.appendChild(manageReview);reviewActions.appendChild(exportTR);reviewActions.appendChild(exportReview);reviewActions.appendChild(importReview);reviewActions.appendChild(reviewCount);section.appendChild(reviewActions);
    var diagNote=document.createElement("div");diagNote.textContent="«В Track Review» преобразует диагностические записи в очередь проверки. Для отчёта об ошибке используйте экспорт для багрепорта.";diagNote.style.cssText="margin-top:8px;color:#b3b3b3;font-size:11px;line-height:15px";section.appendChild(diagNote);
    section.appendChild(actions);p.appendChild(section);document.body.appendChild(p);paintAcSettings(values);paintSettingsActions();
+   var nodes=Array.from(section.children);
+   acPanel.mount(section,p,{
+     playback:nodes.slice(0,appearanceStart).concat(nodes.slice(exceptionsStart,diagnosticsStart)),
+     appearance:nodes.slice(appearanceStart,databaseStart),
+     database:nodes.slice(databaseStart,exceptionsStart).concat(check),
+     diagnostics:nodes.slice(diagnosticsStart)
+   });
+   acPanel.setupWindow(p,head,section);
 }
 function paintAcSettings(values){var d=acSettingsStatus();Object.keys(values).forEach(function(k){values[k].textContent=d[k]})}
 function toggleSwap(){
   try{
-    if(SES){release();Spicetify.showNotification&&Spicetify.showNotification("\u0412\u043a\u043b\u044e\u0447\u0435\u043d\u0430 \u0446\u0435\u043d\u0437\u0443\u0440\u043d\u0430\u044f \u0432\u0435\u0440\u0441\u0438\u044f");return}
+    if(SES||AC_LOAD){release(true);Spicetify.showNotification&&Spicetify.showNotification("\u0412\u043a\u043b\u044e\u0447\u0435\u043d\u0430 \u0446\u0435\u043d\u0437\u0443\u0440\u043d\u0430\u044f \u0432\u0435\u0440\u0441\u0438\u044f");return}
     var u2=swapUrl();if(u2){
       x(u2);
-      Spicetify.showNotification&&Spicetify.showNotification("\u0412\u043a\u043b\u044e\u0447\u0435\u043d\u0430 \u0432\u0435\u0440\u0441\u0438\u044f \u0431\u0435\u0437 \u0446\u0435\u043d\u0437\u0443\u0440\u044b, \u0438\u043d\u0442\u0435\u0440\u0444\u0435\u0439\u0441 \u043e\u043a\u0440\u0430\u0448\u0438\u0432\u0430\u0435\u0442\u0441\u044f \u0432 \u043a\u0440\u0430\u0441\u043d\u044b\u0439 \u0442\u043e\u043b\u044c\u043a\u043e \u0434\u043b\u044f \u0442\u0430\u043a\u0438\u0445 \u0442\u0440\u0435\u043a\u043e\u0432");
     }
   }catch(e){}
 }
@@ -572,7 +604,7 @@ function makeSwap(){
   if(!sh||!sh.parentElement)return null;
    var b=document.createElement("button");
   b.id="ac-swap";b.type="button";b.textContent="EXPLT";
-   b.addEventListener("click",function(e){e.preventDefault();e.stopPropagation();if(swapUrl())toggleSwap()});
+   b.addEventListener("click",function(e){e.preventDefault();e.stopPropagation();if(AC_LOAD||SES||swapUrl())toggleSwap()});
    var play=document.querySelector('[data-testid="control-button-playpause"]');
    var host=(play&&play.parentElement)||sh.parentElement;
    var rms=makeRms();if(rms)host.insertBefore(rms,play||sh);host.insertBefore(b,play?play.nextSibling:sh);
@@ -585,7 +617,8 @@ function paintSwap(){
   if(!prefs.showEXPLT){if(SWAP){SWAP.remove();SWAP=null}return}
   var b=SWAP&&SWAP.isConnected?SWAP:makeSwap();
   if(!b)return;
-   var available=!!(v()&&swapUrl()),on=!!SES;
+   var loading=!!AC_LOAD,available=loading||!!SES||!!(v()&&swapUrl()),on=!!SES;
+   b.dataset.loading=loading?"1":"0";b.setAttribute("aria-busy",String(loading));b.setAttribute("aria-pressed",String(on));
    b.disabled=!available;b.dataset.available=available?"1":"0";
    b.dataset.on=on?"1":"0";
    b.style.color=!available?"#777":on?acColorFor("highlightEXPLT"):"#fff";
@@ -594,6 +627,7 @@ function paintSwap(){
    b.style.cursor=available?"pointer":"not-allowed";
    b.style.opacity=available?"1":"0.65";
   var t=on?"\u0412\u0435\u0440\u043d\u0443\u0442\u044c \u0446\u0435\u043d\u0437\u0443\u0440\u043d\u0443\u044e \u0432\u0435\u0440\u0441\u0438\u044e":"\u0412\u043a\u043b\u044e\u0447\u0438\u0442\u044c \u0432\u0435\u0440\u0441\u0438\u044e \u0431\u0435\u0437 \u0446\u0435\u043d\u0437\u0443\u0440\u044b";
+   if(loading)t="Загрузка замены. Нажмите, чтобы оставить оригинал";
    b.title=t;b.setAttribute("aria-label",t);
    paintRms();
  }
@@ -628,7 +662,7 @@ function markContext(){
 }
 // чего хотим от штатного mute: при замене он всегда выключен (глушим ценз),
 // без замены — ровно то, что выбрал пользователь
-function nativeTarget(){return SES?true:!!USER_MUTED}
+function nativeTarget(){return !!(SES||AC_LOAD?.hold||USER_MUTED)}
 function setNative(on){
   try{
     if(isMuted()===on)return true;
@@ -646,19 +680,17 @@ function enforce(gen,n){
   if(n>0)setTimeout(function(){enforce(gen,n-1)},180);
   else OBS=isMuted();
 }
-function release(){
-  GEN++,ST&&(clearTimeout(ST),ST=0),c&&c();
+function release(keepAudio){
+  GEN++,ST&&(clearTimeout(ST),ST=0);
+  originalOutput();
+  AC_LOAD=null;
+  if(c)c(keepAudio===true);
   document.querySelectorAll("audio[data-ac-replacement]").forEach(function(a){
     try{a.pause();var blob=a.dataset.acBlobUrl;if(blob)URL.revokeObjectURL(blob);a.src="";a.remove()}catch(e){}
   });
   r=null,d=false;
-  var s0=SES;SES=null,J();
-  document.body.classList.remove("anticensor-replaced");
   paintSwap();
   paintTrackToggle();
-  // после размьючивания переносим громкость замены на ценз, чтобы не было скачка
-  if(s0&&!s0.userMuted&&u>0)volTo(u,10);
-  enforce(GEN,10);OBS=isMuted();
 }
 document.addEventListener("input",function(e){
   var t=e.target;
@@ -733,6 +765,7 @@ setInterval(function(){
    paintVolumePercent();
   paintSwap();
   paintTrackToggle();
+  refreshWindow();
   acMaybeQueueAmbiguousTrack();
   if(SES&&isMuted()!==true&&Date.now()-LMUT>600)setNative(true);
   if(Date.now()-CTXAT>1800){CTXAT=Date.now();markContext()}
@@ -745,13 +778,23 @@ setInterval(function(){
   s=document.createElement("style"),s.id="ac-red-vol";
    s.textContent='[data-testid="volume-bar"].anticensor-replaced [data-testid="volume-bar-toggle-mute-button"]{color:#e91429!important;opacity:1!important}[data-testid="volume-bar"].anticensor-replaced [data-testid="volume-bar-toggle-mute-button"] svg{fill:#e91429!important}body.anticensor-replaced .x-progressBar-fillColor{background-color:#e91429!important}body.anticensor-replaced .x-progressBar-progressFillColor{background-color:color-mix(in srgb,var(--ac-replacement-color,#e91429) 35%,transparent)!important}body.anticensor-replaced .progress-bar__slider{background-color:#e91429!important}body.anticensor-replaced .encore-bright-accent-set{background-color:#e91429!important;color:#fff!important}body.anticensor-replaced .encore-bright-accent-set svg{fill:currentColor!important}#ac-swap{-webkit-appearance:none;appearance:none;background:transparent;border:1.5px solid #1ed760;border-radius:4px;color:#1ed760;font-size:10px;font-weight:700;line-height:32px;font-family:inherit;height:32px;min-width:44px;padding:0 6px;margin:0;cursor:pointer;letter-spacing:.4px;display:inline-flex;align-items:center;justify-content:center;flex:none;box-shadow:none}#ac-swap[data-on="1"]{border-color:var(--ac-highlight-explt-color,#e91429);color:var(--ac-highlight-explt-color,#e91429)}#ac-swap:hover{filter:brightness(1.2)}body.anticensor-replaced [data-testid="lyrics-button"].main-genericButton-buttonActive,body.anticensor-replaced [data-testid="control-button-queue"].main-genericButton-buttonActive{color:#e91429!important}body.anticensor-replaced [data-testid="lyrics-button"].main-genericButton-buttonActiveDot:after,body.anticensor-replaced [data-testid="control-button-queue"].main-genericButton-buttonActiveDot:after{background-color:#e91429!important}body.anticensor-replaced button.encore-internal-color-text-bright-accent{color:#e91429!important}body.anticensor-replaced button.encore-internal-color-text-bright-accent svg{fill:#e91429!important}body.anticensor-replaced [data-testid="add-button"],body.anticensor-replaced [data-testid="add-button"] *{color:#e91429!important}body.anticensor-replaced [data-testid="add-button"] svg,body.anticensor-replaced [data-testid="add-button"] path{fill:#e91429!important}body.anticensor-replaced img[src*="equaliser"]{filter:brightness(0) saturate(100%) invert(16%) sepia(95%) saturate(4000%) hue-rotate(347deg) brightness(94%) contrast(96%)!important}body.anticensor-replaced .main-trackList-trackListRow:has(img[src*="equaliser"]) .main-trackList-rowMainContentTitle{color:#e91429!important}body.anticensor-replaced [role="row"]:has(img[src*="equaliser"]) [class*="legacy-list-row-title"]{color:#e91429!important}body.anticensor-replaced .ac-q-current [class*="legacy-list-row-title"],body.anticensor-replaced .ac-q-current [data-encore-id="listRowTitle"]{color:#e91429!important}body.anticensor-replaced .main-yourLibraryX-listItem svg[style*="--text-bright-accent"]{fill:#e91429!important;--encore-icon-fill:#e91429!important}body.anticensor-replaced .main-yourLibraryX-listItem:has([class*="dnLJySP7"]) svg{fill:#e91429!important}body.anticensor-replaced .main-yourLibraryX-listItem.ac-ctx-active [class*="legacy-list-row-title"],body.anticensor-replaced .main-yourLibraryX-listItem.ac-ctx-active [data-encore-id="listRowTitle"]{color:#e91429!important}body.anticensor-replaced .main-yourLibraryX-listItem.ac-ctx-active svg{fill:#e91429!important;--encore-icon-fill:#e91429!important}body.anticensor-replaced [role="tab"][aria-selected="true"],body.anticensor-replaced [class*="tab-item"][aria-selected="true"]{color:#e91429!important}body.anticensor-replaced [role="tab"][aria-selected="true"]:before,body.anticensor-replaced [class*="tab-item"][aria-selected="true"]:before{background-color:#e91429!important}';
   var extra=document.createElement("style");extra.id="ac-highlight-options";extra.textContent='body.ac-color-enabled[data-ac-highlightProgress="0"].anticensor-replaced .x-progressBar-fillColor,body.ac-color-enabled[data-ac-highlightProgress="0"].anticensor-replaced .x-progressBar-progressFillColor,body.ac-color-enabled[data-ac-highlightProgress="0"].anticensor-replaced .progress-bar__slider{background-color:revert!important}body.ac-color-enabled[data-ac-highlightVolume="0"].anticensor-replaced [data-testid="volume-bar-toggle-mute-button"],body.ac-color-enabled[data-ac-highlightVolume="0"].anticensor-replaced [data-testid="volume-bar-toggle-mute-button"] svg{color:revert!important;fill:revert!important}body.ac-color-enabled[data-ac-highlightEXPLT="0"] #ac-swap[data-on="1"]{border-color:#b3b3b3!important;color:#b3b3b3!important}body.ac-color-enabled[data-ac-highlightIcons="0"].anticensor-replaced [data-testid="lyrics-button"].main-genericButton-buttonActive,body.ac-color-enabled[data-ac-highlightIcons="0"].anticensor-replaced [data-testid="control-button-queue"].main-genericButton-buttonActive,body.ac-color-enabled[data-ac-highlightIcons="0"].anticensor-replaced button.encore-internal-color-text-bright-accent,body.ac-color-enabled[data-ac-highlightIcons="0"].anticensor-replaced [data-testid="add-button"],body.ac-color-enabled[data-ac-highlightIcons="0"].anticensor-replaced [data-testid="add-button"] *{color:revert!important;fill:revert!important}body.ac-color-enabled[data-ac-highlightIcons="0"].anticensor-replaced [data-testid="lyrics-button"].main-genericButton-buttonActiveDot:after,body.ac-color-enabled[data-ac-highlightIcons="0"].anticensor-replaced [data-testid="control-button-queue"].main-genericButton-buttonActiveDot:after{background-color:revert!important}body.ac-color-enabled[data-ac-highlightTrackRows="0"].anticensor-replaced img[src*="equaliser"]{filter:revert!important}body.ac-color-enabled[data-ac-highlightTrackRows="0"].anticensor-replaced .main-trackList-trackListRow:has(img[src*="equaliser"]) .main-trackList-rowMainContentTitle,body.ac-color-enabled[data-ac-highlightTrackRows="0"].anticensor-replaced [role="row"]:has(img[src*="equaliser"]) [class*="legacy-list-row-title"],body.ac-color-enabled[data-ac-highlightTrackRows="0"].anticensor-replaced .ac-q-current [class*="legacy-list-row-title"],body.ac-color-enabled[data-ac-highlightTrackRows="0"].anticensor-replaced .ac-q-current [data-encore-id="listRowTitle"],body.ac-color-enabled[data-ac-highlightTrackRows="0"].anticensor-replaced .main-yourLibraryX-listItem.ac-ctx-active [class*="legacy-list-row-title"],body.ac-color-enabled[data-ac-highlightTrackRows="0"].anticensor-replaced .main-yourLibraryX-listItem.ac-ctx-active [data-encore-id="listRowTitle"],body.ac-color-enabled[data-ac-highlightTrackRows="0"].anticensor-replaced [role="tab"][aria-selected="true"],body.ac-color-enabled[data-ac-highlightTrackRows="0"].anticensor-replaced [class*="tab-item"][aria-selected="true"]{color:revert!important}body.ac-color-enabled[data-ac-highlightTrackRows="0"].anticensor-replaced .main-yourLibraryX-listItem.ac-ctx-active svg{fill:revert!important;--encore-icon-fill:revert!important}body.ac-color-enabled[data-ac-highlightTrackRows="0"].anticensor-replaced [role="tab"][aria-selected="true"]:before,body.ac-color-enabled[data-ac-highlightTrackRows="0"].anticensor-replaced [class*="tab-item"][aria-selected="true"]:before{background-color:revert!important}';document.head.appendChild(extra);
+   s.textContent+='@keyframes ac-loading-pulse{0%,100%{opacity:1}50%{opacity:.42}}:is(#ac-swap,#ac-settings-explt)[data-loading="1"]{animation:ac-loading-pulse 1.65s ease-in-out infinite}@media(prefers-reduced-motion:reduce){:is(#ac-swap,#ac-settings-explt)[data-loading="1"]{animation:none;border-style:dashed!important}}';
    document.head.appendChild(s);
    var equaliserStyle=document.getElementById("ac-equaliser-color");if(!equaliserStyle){equaliserStyle=document.createElement("style");equaliserStyle.id="ac-equaliser-color";equaliserStyle.textContent='body.anticensor-replaced img[src*="equaliser"]{filter:var(--ac-equaliser-filter,grayscale(1))!important}';document.head.appendChild(equaliserStyle)}
 })();
-window.__AC_M=function(){return{m:isMuted(),u:USER_MUTED,o:OBS,lm:Date.now()-LMUT,ses:!!SES,man:SES?!!SES.userMuted:null,was:SES?!!SES.userMuted:null,rv:r?r.muted:null,sld:!!S,tgt:nativeTarget()}};
+window.__AC_M=function(){return{m:isMuted(),u:USER_MUTED,o:OBS,lm:Date.now()-LMUT,ses:!!SES,loading:!!AC_LOAD,cached:warmAudio.size,man:SES?!!SES.userMuted:null,was:SES?!!SES.userMuted:null,rv:r?r.muted:null,sld:!!S,tgt:nativeTarget()}};
 '@
 $life = $life.Replace('#e91429', 'var(--ac-replacement-color,#e91429)').Replace('body.anticensor-replaced ', 'body.anticensor-replaced.ac-color-enabled ').Replace('color:var(--ac-replacement-color,#e91429);font-size:14px', 'font-size:14px').Replace('rhost.appendChild(rlabel)}rlabel.textContent', 'rhost.appendChild(rlabel)}rlabel.style.color=acColorFor("highlightVolume");rlabel.textContent')
-$js = Rep $js 'var s=null,m=null;' ('var s=null,m=null;' + $life)
+$life = $life.Replace('color:"var(--ac-replacement-color,#e91429)"','color:"#e91429"')
+$panel = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'panel.js'), [Text.Encoding]::UTF8)
+$names = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'scanner\review\names.js'))
+$matcher = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'scanner\engine.js'))
+$reader = [IO.File]::ReadAllText((Join-Path $root 'extensions\AntiCensorScanner.js'))
+$launcher = $reader.IndexOf('// Only the short-lived launcher')
+if ($launcher -lt 0) { throw 'Scanner reader boundary missing' }
+$reader = $reader.Substring(0,$launcher) + '})();'
+$scanner = "var acScannerEngine=(function(module){`n" + $names + "`n" + $matcher + "`n" + $reader + "`nreturn ACMatcher;})();"
+$js = Rep $js 'var s=null,m=null;' ('var s=null,m=null;' + $life + "`n" + $scanner + "`n" + $panel + "`n")
 
 # g() теперь полный release
 $js = Rep $js 'function g(){r&&(r.pause(),r.src="",r.remove(),r=null,d=!1,c=null,J())}' 'function g(){release()}'
@@ -771,44 +814,23 @@ $js = Rep $js 'i.type="range",i.min="0"' 'i.type="range",i.title="\u0413\u0440\u
 $js = Rep $js 'function _(){let e=document.querySelector(''[data-testid="volume-bar"]'');if(!e)return false;' 'function _(){let e=document.querySelector(''[data-testid="volume-bar"]'');if(!e)return false;e.classList.add("anticensor-replaced");document.body.classList.add("anticensor-replaced");paintRepIcon();paintSwap();'
 $js = Rep $js 'function J(){S?.remove(),S=null,p&&(p.style.visibility="",p=null)}' 'function J(){document.querySelectorAll("#anticensor-volume").forEach(function(x){x.remove()});document.querySelectorAll("[data-ac-native-hidden]").forEach(function(x){x.style.visibility="";x.style.display="";x.removeAttribute("data-ac-native-hidden")});var st=document.getElementById("anticensor-native-vol-style");if(st)st.remove();S=null;p&&(p.style.visibility="",p=null);var e=document.querySelector(''[data-testid="volume-bar"]'');e&&e.classList.remove("anticensor-replaced");document.body.classList.remove("anticensor-replaced");restoreRepIcon();paintVolumePercent()}'
 
-# новая сессия трека: при переходе с обычного трека сначала читаем
-# актуальную системную громкость, а не оставшееся значение прошлой замены
-$js = Rep $js 'function x(e){g(),u=Spicetify.Player.getVolume(),_(),' 'function x(e){var g0,nativeVol=0;try{nativeVol=Spicetify.Player.getVolume()}catch(err){}if(nativeVol>0)u=nativeVol;g(),g0=GEN,VGEN++,SES={userMuted:!!USER_MUTED,manual:!1,base:u},SES.lastVol=SES.base,u=SES.base,_r(8),document.body.classList.add("anticensor-replaced"),'
-
-# переиспользовать предзагруз только если он ещё в документе
-$js = Rep $js 's&&m===e?(r=s,s=null,m=null)' 's&&m===e&&s.isConnected?(r=s,s=null,m=null)'
-
-# пометить замену и заглушить оригинал до play()
-$js = Rep $js 'r.src=e,r.style.display="none",document.body.appendChild(r)' 'r.src=e,r.style.display="none",r.setAttribute("data-ac-replacement","1"),document.body.appendChild(r)'
-$js = Rep $js 'r.volume=u,d=!0;' 'acInstallAudioMimeFallback(r,e,g0),setRepAudioVolume(u),r.muted=!!USER_MUTED,d=!0,enforce(GEN,8);repPaint(SES.userMuted?0:u);'
-
-# поздний canplay старого поколения не играет; пауза пользователя не перебивается
-$js = Rep $js 'let t=()=>{r&&(r.currentTime=' 'let t=()=>{if(g0!==GEN||!r)return;r.currentTime='
-$js = Rep $js 'Spicetify.Player.isPlaying()||Spicetify.Player.play(),r.play()' 'Spicetify.Player.isPlaying()&&r.play()'
-$js = Rep $js 'play() failed:",a)))};r.readyState' 'play() failed:",a))};r.readyState'
-
-# интервал и onplaypause уважают поколение
-$js = Rep $js 'if(!r||!d){clearInterval(n);return}' 'if(!r||!d||g0!==GEN){clearInterval(n);return}'
-$js = Rep $js 'let o=()=>{r&&(' 'let o=()=>{if(g0!==GEN)return;r&&('
-
-# c() только снимает слушатели, уборкой занимается g()
-$js = Rep $js 'c=()=>{d=!1,clearInterval(n),r?.removeEventListener("ended",i),Spicetify.Player.removeEventListener("onplaypause",o),g(),c=null}' 'c=()=>{d=!1,clearInterval(n),r?.removeEventListener("ended",i),Spicetify.Player.removeEventListener("onplaypause",o),c=null}'
-
-# смена трека: убрать прошлое синхронно, сбросить предзагруз, отменяемый таймер, else release
-$js = Rep $js 'function V(e){return function(){c?.(),setTimeout(()=>{let n=v();if(!n)return;let i=E(n,e)||(w().has(n)?null:FI());if(i)try{x(i),Spicetify.showNotification(l.replaced)}catch(o){console.error("[AntiCensor] replaceAudio error:",o)}H(e)},300)}}' 'function V(e){return function(){g(),ST&&(clearTimeout(ST),ST=0);var g0=GEN;ST=setTimeout(function(){if(g0!==GEN)return;let n=v();if(!n)return;let i=(isNoSwap(n)||isKnownNoReplace(n))?null:(E(n,e)||(w().has(n)?null:FI()));if(s&&m!==i){s.src="";s.remove();s=null;m=null}if(i)try{x(i),Spicetify.showNotification(l.replaced)}catch(o){console.error("[AntiCensor] replaceAudio error:",o)}else g();H(e)},300)}}'
-$js = [regex]::Replace($js, 'function B\(e\)\{.*?\}(?=async function U\(\))', 'function B(e){new Spicetify.ContextMenu.Item("\u041d\u0435 \u0437\u0430\u043c\u0435\u043d\u044f\u0442\u044c \u043d\u0430 \u043d\u0435\u0446\u0435\u043d\u0437\u0443\u0440\u043d\u0443\u044e \u0432\u0435\u0440\u0441\u0438\u044e",([t])=>{let id=f(t);if(id)setNoSwap(id,true)},([t])=>{let id=f(t);return !!id&&!isNoSwap(id)}).register();new Spicetify.ContextMenu.Item("\u0420\u0430\u0437\u0440\u0435\u0448\u0438\u0442\u044c \u0430\u0432\u0442\u043e\u043c\u0430\u0442\u0438\u0447\u0435\u0441\u043a\u0443\u044e \u0437\u0430\u043c\u0435\u043d\u0443",([t])=>{let id=f(t);if(id)setNoSwap(id,false)},([t])=>{let id=f(t);return !!id&&isNoSwap(id)}).register();new Spicetify.ContextMenu.Item(l.menuReplace,([t])=>{let n=f(t);if(!n)return;let i=M(n,e)||FI(),o=prompt(l.promptLabel,i??"");if(o===null)return;let a=o.trim();a===""?(R(n),Spicetify.showNotification(l.removed)):(O(n,a),Spicetify.showNotification(l.saved),v()===n&&!isNoSwap(n)&&!isKnownNoReplace(n)&&x(a))},([t])=>t.startsWith("spotify:track:")).register(),new Spicetify.ContextMenu.Item(l.menuRemove,([t])=>{let n=f(t);n&&(R(n),v()===n&&(c?.(),Spicetify.Player.seek(Spicetify.Player.getProgress())),Spicetify.showNotification(l.disabled))},([t])=>{let n=f(t);return n!==null&&E(n,e)!==void 0}).register()}')
-# кратко объясняем красную иконку в уведомлении
-$js = Rep $js 'Spicetify.showNotification(l.replaced)' 'Spicetify.showNotification(l.replaced+", \u0438\u043d\u0442\u0435\u0440\u0444\u0435\u0439\u0441 \u043f\u043e\u0434\u0441\u0432\u0435\u0447\u0438\u0432\u0430\u0435\u0442\u0441\u044f \u0442\u043e\u043b\u044c\u043a\u043e \u043f\u0440\u0438 \u0432\u043e\u0441\u043f\u0440\u043e\u0438\u0437\u0432\u0435\u0434\u0435\u043d\u0438\u0438 \u0442\u0440\u0435\u043a\u043e\u0432 \u0441 \u0437\u0430\u043c\u0435\u043d\u043e\u0439")'
-
-# предзагруз помечаем отдельно
-$js = Rep $js 's.style.display="none",document.body.appendChild(s)' 's.style.display="none",s.setAttribute("data-ac-preload","1"),document.body.appendChild(s)'
-
-# если старый аддон успел загрузиться раньше — снять его шкалу и висящий mute
-$js = Rep $js 'let t=V(e);Spicetify.Player.addEventListener("songchange",t),t(),B(e)' 'document.getElementById("ac-vol")&&document.getElementById("ac-vol").remove();let t=V(e);Spicetify.Player.addEventListener("songchange",t),t(),B(e)'
-$js = Rep $js 'document.getElementById("ac-vol")&&document.getElementById("ac-vol").remove();' 'window.__AC_DB=e;document.getElementById("ac-vol")&&document.getElementById("ac-vol").remove();'
+# Replace complete pinned upstream functions. Keep the rest of the UI intact.
+function Replace-Section([string]$source, [string]$start, [string]$end, [string]$body) {
+  $i = $source.IndexOf($start, [StringComparison]::Ordinal)
+  if ($i -lt 0) { throw "Missing start: $start" }
+  $j = $source.IndexOf($end, $i + $start.Length, [StringComparison]::Ordinal)
+  if ($j -lt 0) { throw "Missing end: $end" }
+  return $source.Substring(0, $i) + $body + $source.Substring($j)
+}
+$playback = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'playback.js'), [Text.Encoding]::UTF8)
+$js = Replace-Section $js 'async function N(){' 'var b="anticensor_overrides"' ''
+$js = Replace-Section $js 'function x(e){g(),' 'function B(e){' ("`n" + $playback + "`n")
+$js = Replace-Section $js 'async function K(){' 'K();})()' ''
+$js = [regex]::Replace($js, 'function B\(e\)\{.*?\}(?=async function U\(\))', 'function B(e){new Spicetify.ContextMenu.Item("\u041d\u0435 \u0437\u0430\u043c\u0435\u043d\u044f\u0442\u044c \u043d\u0430 \u043d\u0435\u0446\u0435\u043d\u0437\u0443\u0440\u043d\u0443\u044e \u0432\u0435\u0440\u0441\u0438\u044e",([t])=>{let id=f(t);if(id)setNoSwap(id,true)},([t])=>{let id=f(t);return !!id&&!isNoSwap(id)}).register();new Spicetify.ContextMenu.Item("\u0420\u0430\u0437\u0440\u0435\u0448\u0438\u0442\u044c \u0430\u0432\u0442\u043e\u043c\u0430\u0442\u0438\u0447\u0435\u0441\u043a\u0443\u044e \u0437\u0430\u043c\u0435\u043d\u0443",([t])=>{let id=f(t);if(id)setNoSwap(id,false)},([t])=>{let id=f(t);return !!id&&isNoSwap(id)}).register();new Spicetify.ContextMenu.Item(l.menuReplace,([t])=>{let n=f(t);if(!n)return;let i=M(n,e)||FI(),o=prompt(l.promptLabel,i??"");if(o===null)return;let a=o.trim();a===""?(R(n),v()===n&&release(),Spicetify.showNotification(l.removed)):(O(n,a),Spicetify.showNotification(l.saved),v()===n&&!isNoSwap(n)&&!isKnownNoReplace(n)&&x(a))},([t])=>t.startsWith("spotify:track:")).register(),new Spicetify.ContextMenu.Item(l.menuRemove,([t])=>{let n=f(t);n&&(R(n),v()===n&&release(),Spicetify.showNotification(l.disabled))},([t])=>{let n=f(t);return n!==null&&E(n,e)!==void 0}).register()}')
+$js = Replace-Section $js 'function H(e){let t=Spicetify.Player.data?.nextItems' 'var S=null,p=null;' ''
 
 # контроль сборки
-foreach ($need in 'function release(){', 'function nativeTarget(){', 'function enforce(', 'function paintRepIcon(){', 'function repSet(', 'function paintSwap(', 'function volTo(', '#ac-swap', 'restoreRepIcon()', 'x-progressBar-fillColor', 'anticensor-replaced', 'userMuted:!!USER_MUTED', 'r.muted=!!USER_MUTED', 'data-ac-replacement', 'window.__AC_UI=1', 'setRepAudioVolume(') {
+foreach ($need in 'function release(keepAudio){', 'function nativeTarget(){', 'function enforce(', 'function paintRepIcon(){', 'function repSet(', 'function paintSwap(', 'function volTo(', '#ac-swap', 'restoreRepIcon()', 'x-progressBar-fillColor', 'anticensor-replaced', 'userMuted:!!USER_MUTED', 'r.muted = !!USER_MUTED', 'data-ac-replacement', 'window.__AC_UI=1', 'setRepAudioVolume(') {
   if (-not $js.Contains($need)) { throw "patch missing: $need" }
 }
 if ($js.Contains('FIXM') -or $js.Contains('setMute(false)')) {
@@ -820,10 +842,11 @@ $js += "`n" + $badges
 # Обмен очередью и решениями с Spotify Track Review: docs/integration-contract.md.
 $integration = [IO.File]::ReadAllText((Join-Path $root 'extensions\AntiCensorIntegration.js'), [Text.Encoding]::UTF8)
 $js += "`n" + $integration
-$js = 'window.__AC_VERSION="1.3.2";' + "`n" + $js
+$js = 'window.__AC_VERSION="1.3.3";' + "`n" + $js
 if ($js.Length -lt 100000 -or -not $js.Contains('window.__AC_INDEX=MI')) { throw 'Generated AntiCensor.js failed validation' }
+if (-not $js.Contains($index)) { throw 'Generated extension differs from the selected catalog or manual matches' }
 if (-not $js.Contains('window.__AC_INTEGRATION')) { throw 'Integration module missing from generated AntiCensor.js' }
-$tempExt = "$ext.tmp-$([Guid]::NewGuid().ToString('N'))"
+$tempExt = "$ext.tmp-$([Guid]::NewGuid().ToString('N')).js"
 [IO.File]::WriteAllText($tempExt, $js, [Text.UTF8Encoding]::new($false))
 $node = Get-Command node -ErrorAction SilentlyContinue
 if ($node) {

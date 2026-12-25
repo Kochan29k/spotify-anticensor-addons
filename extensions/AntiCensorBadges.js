@@ -1,5 +1,4 @@
 // AntiCensor Badges — красная метка у треков, для которых есть замена.
-// Работает отдельно от AntiCensor: берёт индекс из window.__AC_INDEX, базу — из кэша AntiCensor.
 // Если у трека есть замена: штатная иконка Explicit обводится красным,
 // а если её нет — в начало подзаголовка ставится маленькая прозрачная «E» с красной рамкой.
 (function () {
@@ -17,11 +16,12 @@
   const ROW = ".main-trackList-trackListRow, [role=\"row\"]";
   const ICON = "span[data-encore-id=\"tagIcon\"]";
 
-  let byName = null;
   let indexedList = null;
-  let dbIds = null;
-  let dbTs = 0;
-  const idCache = new WeakMap();
+  const files = new Set();
+  const checks = new Map();
+  const pending = new Set();
+  let activeChecks = 0;
+  let repaint = false;
   let timer = null;
 
   function norm(s) {
@@ -37,28 +37,52 @@
   function indexReady() {
     const list = window.__AC_INDEX;
     if (!Array.isArray(list) || !list.length) return false;
-    if (byName && indexedList === list) return true;
-    indexedList = list;
-    byName = new Map();
-    for (const r of list) {
-      const title = norm(r.t);
-      if (!byName.has(title)) byName.set(title, []);
-      byName.get(title).push(r);
+    if (indexedList !== list) {
+      indexedList = list;
+      files.clear();
+      checks.clear();
+      pending.clear();
+      for (const row of list) {
+        const u = row.u;
+        if (typeof u === "string" && /^https:\/\/raw\.githubusercontent\.com\/[^/]+\/[^/]+\/[^?#]+\/tracks\/\d+$/.test(u)) files.add(u);
+      }
     }
     return true;
   }
 
-  function dbReady() {
-    if (dbIds && Date.now() - dbTs < 3000) return dbIds;
-    dbTs = Date.now();
-    dbIds = new Set();
+  // Limit concurrent probes. Only explicit absence changes the catalogue verdict.
+  function pump() {
+    while (activeChecks < 3 && pending.size) {
+      const url = pending.values().next().value;
+      pending.delete(url);
+      const entry = checks.get(url);
+      activeChecks++;
+      probe(url, entry).finally(() => { activeChecks--; pump(); });
+    }
+  }
+
+  async function probe(url, entry) {
     try {
-      const raw = localStorage.getItem("anticensor_db_cache");
-      const parsed = raw && JSON.parse(raw);
-      const tracks = parsed && parsed.data && !Array.isArray(parsed.data) && parsed.data.tracks;
-      if (tracks) for (const k of Object.keys(tracks)) for (const s of k.split(",")) dbIds.add(s.trim());
-    } catch (e) { /* кэш может отсутствовать */ }
-    return dbIds;
+      const response = await fetch(url, {
+        method: "HEAD", credentials: "omit", referrerPolicy: "no-referrer",
+        redirect: "error", signal: AbortSignal.timeout(5000)
+      });
+      if (checks.get(url) !== entry) return;
+      const missing = response.status === 404 || response.status === 410;
+      if (!missing && response.status !== 200) return;
+      if (missing !== entry.missing) {
+        entry.missing = missing;
+        // Re-resolve current rows instead of modifying a recycled React node.
+        if (!repaint) {
+          repaint = true;
+          setTimeout(() => { repaint = false; scan(document); }, 100);
+        }
+      }
+    } catch (_) {
+      // Offline, timeout or denied access cannot establish absence.
+    } finally {
+      entry.until = Date.now() + (entry.missing ? 5 : 30) * 60000;
+    }
   }
 
   // id трека из React-пропсов или data-uri: на элементе, его предках или в строке
@@ -75,39 +99,34 @@
     return null;
   }
 
-  // key защищает кэш от переиспользования одного и того же элемента строки React-ом
-  function trackId(el, key) {
-    const cached = idCache.get(el);
-    if (cached && cached.k === key) return cached.id;
-    let id = null;
+  function trackId(el, row) {
+    const uri = row?.dataset?.uri || el.dataset?.uri;
+    if (uri) return /^spotify:track:([A-Za-z0-9]{22})$/.exec(uri)?.[1] || null;
+    const link = row?.querySelector('a[href*="/track/"]') || el.closest('a[href*="/track/"]');
+    const href = link?.getAttribute?.("href");
+    const id = href && /\/track\/([A-Za-z0-9]{22})(?:[/?#]|$)/.exec(href)?.[1];
+    if (id) return id;
     for (let e = el, d = 0; e && d < 6; e = e.parentElement, d++) {
-      if (e.dataset && e.dataset.uri) {
-        const m = /spotify:track:([A-Za-z0-9]{22})/.exec(e.dataset.uri);
-        if (m) { id = m[1]; break; }
-      }
-      const rk = Object.keys(e).find((k) => k.startsWith("__reactProps"));
-      if (rk) {
-        const r = dig(e[rk], 0);
-        if (r) { id = r; break; }
-      }
+      const rk = Object.keys(e).find(k => k.startsWith("__reactProps"));
+      const found = rk && dig(e[rk], 0);
+      if (found) return found;
+      if (e === row) break;
     }
-    idCache.set(el, { k: key, id });
-    return id;
+    return null;
   }
 
   function hasReplacement(id, title, artists) {
-    const manualRow = id && Array.isArray(window.__AC_SPOTIFY_MATCHES)
-      ? window.__AC_SPOTIFY_MATCHES.find((match) => match.spotify_id === String(id)) : null;
-    if (manualRow && manualRow.status === "Не совпадает") return false;
-    if (id && dbReady().has(id)) return true;
-    if (typeof window.__AC_LOOKUP === "function") return !!window.__AC_LOOKUP(id, title, artists);
-    if (!indexReady()) return false;
-    const t = norm(title);
-    if (!t) return false;
-    const hits = byName.get(t);
-    if (!hits) return false;
-    if (!artists.length) return true;
-    return hits.some((r) => r.a.some((a) => artists.some((x) => x === norm(a))));
+    if (!indexReady() || typeof window.__AC_LOOKUP !== "function") return false;
+    const url = window.__AC_LOOKUP(id, title, artists);
+    if (!files.has(url)) return false;
+    let entry = checks.get(url);
+    if (!entry || Date.now() >= entry.until) {
+      entry = {missing: !!entry?.missing, until: Infinity};
+      checks.set(url, entry);
+      pending.add(url);
+      pump();
+    }
+    return !entry.missing;
   }
 
   function style() {
@@ -123,8 +142,8 @@
   }
 
   // штатные иконки Explicit в контейнере
-  function explicitIcons(scope) {
-    return [...scope.querySelectorAll(ICON)].filter((el) => {
+  function explicitIcons(icons) {
+    return icons.filter((el) => {
       const label = (el.getAttribute("aria-label") || "").toLowerCase();
       if (label.includes("explicit")) return true;
       if (label) return false;
@@ -148,7 +167,13 @@
     if (!titleEl) {
       titleEl = el.closest(TITLE) || (el.matches && el.matches(TITLE) ? el : null);
     }
-    if (!titleEl) return;
+    if (!titleEl) {
+      if (row) {
+        row.querySelector("." + FAKE)?.remove();
+        for (const icon of row.querySelectorAll(ICON + "." + BADGE)) icon.classList.remove(BADGE);
+      }
+      return;
+    }
 
     const scope = row || titleEl.closest(SUB) || titleEl.parentElement;
     if (!scope) return;
@@ -167,32 +192,23 @@
         if (v) artists.push(v);
       }
     }
-    const link = row && row.querySelector("a[href*=\"/track/\"]");
-    const key = (row && row.dataset.uri) || (link && link.getAttribute("href")) || title;
-    const id = trackId(titleEl, key);
+    const id = trackId(titleEl, row);
     const icons = [...scope.querySelectorAll(ICON)];
-    const explicit = icons.filter((icon) => {
-      const label = (icon.getAttribute("aria-label") || "").toLowerCase();
-      if (label.includes("explicit")) return true;
-      if (label) return false;
-      return (icon.textContent || "").trim().toUpperCase() === "E";
-    });
+    const matched = hasReplacement(id, title, artists);
+    const explicit = matched ? explicitIcons(icons) : [];
     const fake = scope.querySelector("." + FAKE);
-
-    if (!hasReplacement(id, title, artists)) {
-      for (const icon of icons) icon.classList.remove(BADGE);
+    for (const icon of icons) {
+      const highlight = explicit.includes(icon);
+      if (icon.classList.contains(BADGE) !== highlight) {
+        if (highlight) icon.classList.add(BADGE);
+        else icon.classList.remove(BADGE);
+      }
+    }
+    if (!matched || explicit.length) {
       if (fake) fake.remove();
       return;
     }
 
-    if (explicit.length) {
-      for (const icon of explicit) icon.classList.add(BADGE);
-      for (const icon of icons) if (!explicit.includes(icon)) icon.classList.remove(BADGE);
-      if (fake) fake.remove();
-      return;
-    }
-
-    for (const icon of icons) icon.classList.remove(BADGE);
     // «E» — в строке исполнителя, в тот же слот, где штатная Explicit
     const sub = scope.querySelector(SUB) || titleEl.closest(SUB);
     if (!sub) return;
@@ -200,7 +216,10 @@
     const host = al ? al.parentElement : sub;
     if (!host) return;
     const placed = fake && fake.parentElement === host && host.firstElementChild === fake;
-    if (!placed) {
+    if (placed) {
+      if (id) fake.dataset.acBid = id;
+      else delete fake.dataset.acBid;
+    } else {
       if (fake) fake.remove();
       host.insertBefore(makeFake(id), host.firstChild);
     }
@@ -247,17 +266,16 @@
     markNowPlaying();
   }
 
-  function schedule(nodes) {
+  function schedule(queue) {
     if (timer) return;
     timer = setTimeout(() => {
       timer = null;
-      if (!nodes.length) return scan(document);
-      const list = nodes.splice(0, nodes.length);
+      const list = Array.from(queue);
+      queue.clear();
       for (const n of list) {
         if (!n.isConnected) continue;
         if (n.nodeType !== 1) continue;
-        if (n.matches && n.matches(TITLE)) mark(n);
-        else if (n.closest && n.closest(ROW)) mark(n);
+        if (!n.matches(TITLE) && n.closest && n.closest(ROW)) mark(n);
         scan(n);
       }
     }, 200);
@@ -267,12 +285,13 @@
     style();
     scan(document);
     window.addEventListener("anticensor:index-changed", () => scan(document));
-      const queue = new Set();
+    window.addEventListener("anticensor:decisions-changed", () => scan(document));
+    const queue = new Set();
     new MutationObserver((records) => {
       for (const r of records) {
         if (r.type === "characterData") {
           const p = r.target.parentElement;
-          if (p && p.closest && p.closest(TITLE)) queue.add(p);
+          if (p?.closest?.(TITLE) || p?.closest?.(SUB)) queue.add(p);
           continue;
         }
         if (r.type === "attributes") {
@@ -293,13 +312,13 @@
         // React мог убрать/пересоздать иконку — перепроверяем строку
         else if (r.removedNodes.length && r.target && r.target.nodeType === 1) queue.add(r.target);
       }
-      if (queue.size) schedule([...queue]);
+      if (queue.size) schedule(queue);
     }).observe(document.body, {
       childList: true,
       subtree: true,
       characterData: true,
       attributes: true,
-      attributeFilter: ["class", "aria-label"]
+      attributeFilter: ["class", "aria-label", "data-uri", "href"]
     });
 
     setTimeout(() => scan(document), 1000);

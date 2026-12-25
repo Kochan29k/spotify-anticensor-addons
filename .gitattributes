@@ -1,0 +1,4 @@
+/tools/install.ps1 text eol=lf
+/data/*.json text eol=lf
+/tools/scanner/**/*.js text eol=lf
+/extensions/AntiCensor.js text eol=lf

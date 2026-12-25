@@ -1,0 +1,39 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>AntiCensor media error test</title>
+<body>
+<output id="result">PENDING</output>
+<script>
+// A real HTMLAudioElement must fail to decode invalid data. No external I/O.
+const cache = new Map();
+Object.defineProperty(window, 'localStorage', {value: {
+  getItem: key => cache.get(key) ?? null,
+  setItem: (key, value) => cache.set(key, String(value)),
+  removeItem: key => cache.delete(key)
+}});
+window.fetch = async () => { throw Error('Offline fixture'); };
+const id = 'A'.repeat(22);
+cache.set('anticensor_overrides', JSON.stringify({[id]: 'data:audio/mp4;base64,AA=='}));
+let muted = false, didMute = false, mediaError = false;
+const result = document.getElementById('result');
+window.addEventListener('error', event => {
+  if (event.target instanceof HTMLAudioElement) mediaError = true;
+  else result.textContent = 'ERROR ' + event.message;
+}, true);
+window.Spicetify = {
+  Platform: {},
+  ContextMenu: { Item: class { register() {} } },
+  Player: Object.assign(new EventTarget(), {
+    data: {item: {uri: 'spotify:track:' + id, name: 'Test', artists: []}},
+    getProgress: () => 0, getVolume: () => 0.5, isPlaying: () => true,
+    getMute: () => muted, setMute(value) { muted = value; didMute ||= value; }
+  }),
+  showNotification() {
+    if (didMute && mediaError && !muted && !window.__AC_M().ses &&
+        !document.querySelector('audio[data-ac-replacement]') && result.textContent === 'PENDING') {
+      result.textContent = 'PASS';
+    }
+  }
+};
+</script>
+<script src="../extensions/AntiCensor.js"></script>

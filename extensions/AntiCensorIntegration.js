@@ -11,6 +11,16 @@
   var DECISIONS_SCHEMA = "spotify-track-review-decisions";
   var SCHEMA_VERSION = 1;
   var LOCAL_STATE_KEY = "ac_track_review_decisions_v1";
+  var SNAPSHOT_KEY = LOCAL_STATE_KEY + "_before_scanner_133";
+  function preserveExisting() {
+    if (typeof localStorage === "undefined") return;
+    var raw = localStorage.getItem(LOCAL_STATE_KEY);
+    if (raw && !localStorage.getItem(SNAPSHOT_KEY)) {
+      localStorage.setItem(SNAPSHOT_KEY, raw);
+      if (localStorage.getItem(SNAPSHOT_KEY) !== raw) throw Error("Копия не сохранена");
+    }
+  }
+  try { preserveExisting(); } catch (_) { console.warn("[AntiCensor] Не удалось создать резервную копию решений"); }
   var localState = loadLocalState();
 
   function loadLocalState() {
@@ -28,9 +38,13 @@
   function saveLocalState(next) {
     try {
       if (typeof localStorage === "undefined") throw new Error("localStorage unavailable");
+      preserveExisting();
       localStorage.setItem(LOCAL_STATE_KEY, JSON.stringify(next));
       localState = next;
       window.__AC_LOCAL_REVIEW_STATE = localState;
+      if (typeof window.dispatchEvent === "function" && typeof Event === "function") {
+        window.dispatchEvent(new Event("anticensor:decisions-changed"));
+      }
       return true;
     } catch (error) {
       notify("Не удалось сохранить локальные решения Track Review");
@@ -414,6 +428,8 @@
   }
 
   function extractDecisionRecords(data) {
+    if (data && data.schema === DECISIONS_SCHEMA && data.record_type === "decision")
+      return {records:[data],format:DECISIONS_SCHEMA,conflicts:[]};
     if (Array.isArray(data)) return { records: data, format: "json-array", conflicts: [] };
     if (!data || typeof data !== "object") throw new Error("Не найден список решений");
     if (text(data.format) === "spotify-track-extension-v1" || Array.isArray(data.records)) {
@@ -948,7 +964,12 @@
     var reader = new FileReader();
     reader.onload = function () {
       try {
-        var extracted = extractDecisionRecords(parseImportText(reader.result));
+        var data = parseImportText(reader.result);
+        if (data && data.format === "anticensor-local-decisions") {
+          if (window.confirm("Восстановить локальные решения из резервной копии?")) importLocalDecisions(data);
+          return;
+        }
+        var extracted = extractDecisionRecords(data);
         if (extracted.records.some(function (record) { return record && text(record.record_type) === "queue_item"; })) {
           throw new Error("Это очередь кандидатов, а не файл решений");
         }
@@ -1000,6 +1021,25 @@
     };
   }
 
+  function proposals(index, rules) {
+    var published = new Set((rules || []).map(function (r) {return r.spotify_id;}));
+    return buildQueue(index, []).filter(function(row) {
+      row.candidates = row.candidates.filter(function(c) {
+        return !published.has(c.spotify_id) && c.match_signals.includes("local_confirmed");
+      }).map(function(c) {
+        return {spotify_id:c.spotify_id,spotify_url:c.spotify_url,match_signals:["local_confirmed"],availability:"unknown"};
+      });
+      row.queue_id = "submission-" + row.source_id + "-" + row.candidates.map(function(c){return c.spotify_id;}).sort().join("-");
+      return row.candidates.length > 0;
+    });
+  }
+  function exportProposals() {
+    var rows = proposals(window.__AC_INDEX, window.__AC_SPOTIFY_MATCHES);
+    var count = rows.reduce(function(n,r){return n+r.candidates.length;},0);
+    if (!count) {notify("Нет новых подтверждённых пар для проверки");return;}
+    if (!window.confirm("Сохранить " + count + " пар для Track Review? Файл содержит ID треков, названия, исполнителей и ссылки на замены. Отправить его автору нужно самостоятельно.")) return;
+    downloadText("anticensor-proposals-"+fileStamp()+".jsonl",toJsonl(rows),"application/x-ndjson;charset=utf-8");
+  }
   function exportLocalDecisions() {
     var state = copyLocalState();
     var count = state.matches.length + state.noSpotify.length + state.decisions.length;
@@ -1084,7 +1124,7 @@
       rows.push({ kind: "match", label: "Связь", source_id: match.source_id, spotify_id: match.spotify_id, status: "confirmed", recheck: !!match.recheck_required });
     });
     state.decisions.forEach(function (decision) {
-      if (decision.status === "confirmed") return;
+      if (decision.superseded_by || decision.status === "confirmed" || decision.status === "no_spotify_match") return;
       rows.push({ kind: "decision", label: "Решение", source_id: decision.source_id, spotify_id: decision.spotify_id || "", status: decision.status, recheck: !!decision.recheck_required, decision_id: decision.decision_id });
     });
     state.noSpotify.forEach(function (entry) {
@@ -1096,21 +1136,40 @@
       empty.style.color = "#b3b3b3";
       body.appendChild(empty);
     }
-    rows.slice(0, 200).forEach(function (row) {
+    var lookup = new Map((window.__AC_INDEX || []).map(function(t){return [text(t.id),t];}));
+    var search = document.createElement("input");
+    search.placeholder = "Поиск по названию, артисту, ID или статусу";
+    search.style.cssText = "width:100%;padding:10px;background:#181818;color:white;border:1px solid #555";
+    panel.appendChild(search);
+    title.textContent = "Мои решения · " + rows.length;
+    search.oninput = function() {
+      Array.from(body.children).forEach(function(line){line.style.display=line.textContent.toLowerCase().includes(search.value.trim().toLowerCase())?"flex":"none";});
+    };
+    rows.forEach(function (row) {
       var line = document.createElement("div");
       line.style.cssText = "display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #3a3a3a;overflow-wrap:anywhere";
       var info = document.createElement("div");
       info.style.flex = "1 1 auto";
-      info.textContent = row.label + " · запись " + row.source_id + (row.spotify_id ? " · " + row.spotify_id : "") + " · " + row.status + (row.recheck ? " · требует проверки" : "");
+      var track = lookup.get(row.source_id);
+      var label = {confirmed:"Подтверждено вами",rejected:"Отклонено",ambiguous:"Спорно",no_spotify_match:"Нет в Spotify"}[row.status] || row.status;
+      if (row.kind==="match" && (window.__AC_SPOTIFY_MATCHES||[]).some(function(m){return m.spotify_id===row.spotify_id && m.yandex_id===row.source_id && m.status!=="Не совпадает";})) label="Подтверждено в базе";
+      info.textContent = (track ? track.t+" · "+track.a.join(", ") : row.label) + " · ID " + row.source_id + (row.spotify_id ? " · " + row.spotify_id : "") + " · " + label + (row.recheck ? " · требует проверки" : "");
       var remove = document.createElement("button");
       remove.type = "button"; remove.textContent = "Удалить";
       remove.style.cssText = "border:1px solid #777;border-radius:12px;padding:4px 8px;background:transparent;color:#fff;cursor:pointer";
       remove.addEventListener("click", function () {
+        if (!window.confirm("Отменить это локальное решение?")) return;
         var next = copyLocalState();
-        if (row.kind === "match") next.matches = next.matches.filter(function (m) { return !(m.spotify_id === row.spotify_id && m.source_id === row.source_id); });
+        if (row.kind === "match") {
+          next.matches = next.matches.filter(function (m) { return !(m.spotify_id === row.spotify_id && m.source_id === row.source_id); });
+          next.decisions = next.decisions.filter(function(d){return !(d.spotify_id===row.spotify_id && d.source_id===row.source_id && d.status==="confirmed" && !d.superseded_by);});
+        }
         if (row.kind === "decision") next.decisions = next.decisions.filter(function (d) { return d.decision_id !== row.decision_id; });
-        if (row.kind === "noSpotify") next.noSpotify = next.noSpotify.filter(function (n) { return n.source_id !== row.source_id; });
-        saveLocalState(next);
+        if (row.kind === "noSpotify") {
+          next.noSpotify = next.noSpotify.filter(function (n) { return n.source_id !== row.source_id; });
+          next.decisions = next.decisions.filter(function(d){return !(d.source_id===row.source_id && d.status==="no_spotify_match" && !d.superseded_by);});
+        }
+        if (!saveLocalState(next)) return;
         overlay.remove();
         showLocalDecisionList();
       });
@@ -1158,16 +1217,18 @@
   function localDecisionForTrack(item, spotifyId) {
     return localState.decisions.find(function (decision) {
       return decision.spotify_id === text(spotifyId) && !decision.recheck_required &&
-        (decision.status === "rejected" || decision.status === "ambiguous") &&
+        decision.status === "ambiguous" && !decision.superseded_by &&
         normalizedTrackMatches(item, decision.source_id);
     }) || null;
   }
 
-  function localDecisionForId(spotifyId) {
-    return localState.decisions.find(function (decision) {
-      return decision.spotify_id === text(spotifyId) && !decision.recheck_required && decision.status === "rejected";
-    }) || null;
-  }
+  window.__AC_REJECTED_PAIR = function (spotifyId, url) {
+    return !!url && localState.decisions.some(function (d) {
+      return d.spotify_id === text(spotifyId) && d.status === "rejected" &&
+        !d.recheck_required && !d.superseded_by && d.replacement_url === url &&
+        (window.__AC_INDEX || []).some(function(t){return text(t.id)===d.source_id && urlMatches(t,url);});
+    });
+  };
 
   function auditLocalState(index, matchRows) {
     if (!Array.isArray(index) || !index.length) return false;
@@ -1226,7 +1287,6 @@
 
   window.__AC_LOCAL_DECISION_LOOKUP = function (item, spotifyId) {
     var id = text(spotifyId);
-    if (localDecisionForId(id)) return null;
     var localMatch = localState.matches.find(function (match) {
       return match.spotify_id === id && !match.recheck_required;
     });
@@ -1353,7 +1413,7 @@
         if (!oldNoSpotifyDecision || oldNoSpotifyDecision.decision_id !== existingNoSpotify.decision_id) { blocked += 1; return; }
       }
 
-      var rejectedById = next.decisions.find(function (entry) { return entry.spotify_id === spotifyId && entry.status === "rejected" && !entry.recheck_required; });
+      var rejectedById = next.decisions.find(function (entry) { return entry.spotify_id === spotifyId && entry.source_id === decision.source_id && entry.status === "rejected" && !entry.recheck_required && !entry.superseded_by; });
       if (decision.status === "confirmed" && rejectedById && !decision.supersedes_decision_id) { blocked += 1; return; }
       if (decision.status === "confirmed") {
         var idOwners = next.matches.filter(function (match) {
@@ -1422,6 +1482,11 @@
       else Object.assign(oldDecision, savedDecision);
 
       if (decision.status !== "confirmed") decisionOnly += 1;
+      if (decision.status === "rejected") {
+        next.matches = next.matches.filter(function(m) {
+          return m.spotify_id !== spotifyId || m.source_id !== decision.source_id || m.replacement_url !== currentUrl;
+        });
+      }
       if (decision.status === "confirmed") {
         var existing = next.matches.find(function (match) { return match.spotify_id === spotifyId && match.source_id === decision.source_id; });
         var localMatch = {
@@ -1461,34 +1526,39 @@
     var scroll = popup.lastElementChild;
     if (!scroll || scroll === popup || scroll.querySelector("[data-ac-tr-section]")) return;
 
-    var section = document.createElement("div");
+    var section = document.createElement("details");
     section.setAttribute("data-ac-tr-section", "1");
 
-    var heading = document.createElement("div");
-    heading.textContent = "Обмен с Track Review";
+    var heading = document.createElement("summary");
+    heading.textContent = "Мои решения";
     heading.style.cssText = "font-size:15px;font-weight:700;margin:14px 0 8px";
     section.appendChild(heading);
 
     var actions = document.createElement("div");
     actions.style.cssText = "display:flex;gap:8px;flex-wrap:wrap";
-    actions.appendChild(makeButton("Экспорт очереди (JSONL)", exportQueue));
-    actions.appendChild(makeButton("Импорт решений (сверка)", importDecisions));
-    actions.appendChild(makeButton("Локальные решения", showLocalDecisionList));
-    actions.appendChild(makeButton("Экспорт локальных", exportLocalDecisions));
-    actions.appendChild(makeButton("Импорт локальных", function () {
-      acImportFile("Импорт локальных решений", "application/json,.json", function (data) {
-        if (!window.confirm("Импортировать резервную копию локальных решений? Текущие решения не будут удалены, совпадения обновятся.")) return;
-        importLocalDecisions(data);
-      });
-    }));
+    actions.appendChild(makeButton("Посмотреть решения", showLocalDecisionList));
+    actions.appendChild(makeButton("Сохранить для автора", exportProposals));
+    actions.appendChild(makeButton("Загрузить решения или копию", importDecisions));
+    actions.appendChild(makeButton("Резервная копия", exportLocalDecisions));
     section.appendChild(actions);
 
     var note = document.createElement("div");
-    note.textContent = "Формат: spotify-track-review-queue v1. Автоматические кандидаты не заменяют ручную проверку.";
+    note.textContent = "Для автора сохраняются только новые подтверждённые пары. Личная копия включает также отклонения и историю. Ничего не отправляется автоматически.";
     note.style.cssText = "margin-top:8px;color:#b3b3b3;font-size:11px;line-height:15px";
     section.appendChild(note);
 
-    scroll.appendChild(section);
+    var extra = document.createElement("details");
+    var summary = document.createElement("summary");
+    summary.textContent = "Дополнительно";
+    extra.appendChild(summary);
+    extra.appendChild(makeButton("Весь каталог для Track Review", exportQueue));
+    extra.appendChild(makeButton("Скачать исходную копию", function(){
+      var raw = localStorage.getItem(SNAPSHOT_KEY);
+      if (!raw) { notify("Исходной копии пока нет"); return; }
+      downloadText("anticensor-original-"+fileStamp()+".json", JSON.stringify({format:"anticensor-local-decisions",version:1,state:JSON.parse(raw)}),"application/json");
+    }));
+    section.appendChild(extra);
+    (scroll.querySelector("#ac-decisions-slot") || scroll).appendChild(section);
   }
 
   function watchSettings() {
@@ -1517,6 +1587,7 @@
     decisionsSchema: DECISIONS_SCHEMA,
     schemaVersion: SCHEMA_VERSION,
     buildQueue: buildQueue,
+    proposals: proposals,
     toJsonl: toJsonl,
     parseImportText: parseImportText,
     extractDecisionRecords: extractDecisionRecords,

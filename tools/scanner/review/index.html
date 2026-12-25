@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AntiCensor · Проверка пар</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/names.js" defer></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><span class="mark"><i></i><i></i><i></i><i></i><i></i></span>AntiCensor <small>Scanner</small></div>
+    <span id="mode"></span>
+    <button id="preview" class="dark" disabled>К добавлению <b id="count">0</b></button>
+  </header>
+  <div class="layout">
+    <aside>
+      <div class="line"><h2>Очередь</h2><span id="amount"></span></div>
+      <input type="search" id="search" placeholder="Трек, исполнитель или ID" aria-label="Поиск в очереди">
+      <select id="filter" aria-label="Статус проверки"></select>
+      <label class="check"><input type="checkbox" id="offline"> Только недоступные в Spotify</label>
+      <div id="list"></div>
+      <div class="line pages">
+        <button id="prev" aria-label="Предыдущая страница">←</button><span id="page"></span>
+        <button id="next" aria-label="Следующая страница">→</button>
+      </div>
+    </aside>
+    <main>
+      <div id="notice" role="status" hidden></div>
+      <div id="empty">Загружаю отчёт…</div>
+      <section id="detail" hidden>
+        <div class="line"><h1>Проверка пары</h1><div class="nav"><span id="position"></span>
+          <button id="back" aria-label="Предыдущий трек">‹</button><button id="forward" aria-label="Следующий трек">›</button>
+        </div></div>
+        <div id="choices" class="line">
+          <select id="candidate" aria-label="Выбор кандидата"></select>
+          <button id="lookup">Найти в каталоге</button>
+        </div>
+        <div class="cards">
+          <article id="spotify"></article>
+          <article id="replacement"></article>
+        </div>
+        <div id="evidence"></div>
+        <div class="player">
+          <button id="play" aria-label="Слушать замену">▶</button>
+          <div class="stretch">
+            <div class="line"><strong id="playing">Прослушать замену</strong><span id="clock">0:00</span></div>
+            <input type="range" min="0" max="1000" value="0" id="seek" disabled aria-label="Перемотка">
+          </div>
+          <audio id="audio" preload="none"></audio>
+        </div>
+        <div id="hint" role="status"></div>
+        <div class="actions">
+          <button id="skip">Пропустить</button>
+          <button id="reset" hidden>Отменить решение</button>
+          <button id="reject">Отклонить пару</button>
+          <button class="primary" id="approve" disabled>✓ Подтвердить пару</button>
+        </div>
+        <p class="foot" id="foot"></p>
+      </section>
+    </main>
+  </div>
+  <dialog id="catalog">
+    <div class="line"><h2>Поиск в каталоге</h2><button data-close>Закрыть</button></div>
+    <input id="query" type="search" placeholder="Название, артист или ID источника" aria-label="Поиск в каталоге">
+    <div id="found"></div>
+  </dialog>
+  <dialog id="confirm">
+    <div class="line"><h2>Добавление в базу</h2><button data-close>Закрыть</button></div>
+    <p id="summary"></p>
+    <div id="batch"></div>
+    <p>Перед записью Scanner повторно проверит аудио и сохранит резервную копию. Расширение в Spotify обновляется отдельно.</p>
+    <div id="error" role="alert"></div>
+    <button class="primary" id="apply">Добавить в базу</button>
+  </dialog>
+</body>
+</html>

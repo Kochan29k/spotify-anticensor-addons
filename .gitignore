@@ -5,6 +5,7 @@ Themes/
 # сборка
 *.log
 .tmp/
+tools/scanner/results/
 extensions/*.tmp-*
 opencode.json
 
@@ -15,3 +16,14 @@ data/spotify-auto-parallel/
 data/spotify-manual-review-queue.json
 data/spotify-match-conflicts-*.json
 data/spotify-matches.json.backup-*
+data/spotify-matches.json.*.tmp
+
+# Local release drafts and private review data
+*.zip
+*.sqlite*
+/tools/scanner/*decisions*.jsonl
+/docs/work-plan.md
+/SESSION_CONTEXT*.md
+/docs/4pda-post*
+/docs/boosty-texts*
+/docs/publication/

@@ -1,5 +1,5 @@
 ﻿# Установщик AntiCensor Add-ons: Spotify, Spicetify, расширения и индекс.
-# Обычно запускается из install.bat, права администратора запрашиваются сами.
+# Запускается из install.bat в текущей учётной записи.
 # Параметры для отладки: -SkipSpotify -SkipSpicetify -NoLaunch -NoApply -NoPause
 param(
   [switch]$SkipSpotify,
@@ -7,6 +7,7 @@ param(
   [switch]$NoLaunch,
   [switch]$NoApply,
   [switch]$NoPause,
+  [switch]$LocalSource,
   [string]$Repo = 'Kochan29k/spotify-anticensor-addons'
 )
 
@@ -15,8 +16,7 @@ $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 
-$raw = "https://raw.githubusercontent.com/$Repo/main"
-$releaseTag = 'v1.3.2'
+$releaseTag = 'v1.3.3'
 $zip = "https://codeload.github.com/$Repo/zip/refs/tags/$releaseTag"
 $dst = Join-Path $env:LOCALAPPDATA 'AntiCensorAddons'
 $spicetifyDir = Join-Path $env:LOCALAPPDATA 'spicetify'
@@ -47,20 +47,57 @@ Say 'AntiCensor Add-ons — установка'
 Write-Host 'Spotify будет переустановлен на обычную версию, если сейчас стоит версия из Microsoft Store.'
 Write-Host ''
 
-# Скачать и проверить код до любых изменений Spotify/Spicetify.
-Say 'Скачиваю репозиторий…'
-$tmpZip = Join-Path $env:TEMP ('anticensor-addons-' + [Guid]::NewGuid().ToString('N') + '.zip')
+# В рабочей копии могут быть .env, история Git и локальные решения.
+# Собираем только из перечисленных файлов, не записывая ничего в исходную папку.
+function Copy-LocalBuildInputs([string]$SourceRoot, [string]$StageRoot) {
+  $files = @(
+    'LICENSE', 'NOTICE.md',
+    'tools\refresh.ps1', 'tools\rebuild.ps1', 'tools\index-runtime.js',
+    'tools\index-updater.js', 'tools\playback.js', 'tools\panel.js',
+    'tools\scanner\engine.js', 'tools\scanner\review\names.js', 'extensions\AntiCensorScanner.js',
+    'extensions\AntiCensorBadges.js', 'extensions\AntiCensorIntegration.js',
+    'data\spotify-matches.json', 'data\merged.json', 'data\index.json'
+  )
+  foreach ($file in $files) {
+    if (-not (Test-Path -LiteralPath (Join-Path $SourceRoot $file) -PathType Leaf)) {
+      throw "Неполный локальный проект. Отсутствует $file"
+    }
+  }
+  New-Item -ItemType Directory -Path $StageRoot | Out-Null
+  foreach ($dir in 'tools', 'extensions', 'data', 'tools\scanner', 'tools\scanner\review') {
+    New-Item -ItemType Directory -Path (Join-Path $StageRoot $dir) | Out-Null
+  }
+  foreach ($file in $files) {
+    Copy-Item -LiteralPath (Join-Path $SourceRoot $file) -Destination (Join-Path $StageRoot $file)
+  }
+}
+
+# Проверить сборку до любых изменений Spotify/Spicetify.
 $tmpDir = Join-Path $env:TEMP ('ac-unpack-' + [Guid]::NewGuid().ToString('N'))
-Invoke-WebRequest $zip -OutFile $tmpZip -UseBasicParsing
-Expand-Archive $tmpZip -DestinationPath $tmpDir -Force
-$srcDir = (Get-ChildItem $tmpDir -Directory | Select-Object -First 1).FullName
-if (-not $srcDir) { Die 'Не удалось распаковать архив.' }
-if (-not (Test-Path (Join-Path $srcDir 'tools\refresh.ps1')) -or
-    -not (Test-Path (Join-Path $srcDir 'tools\rebuild.ps1'))) {
-  Die 'Архив релиза неполный: отсутствуют файлы сборки.'
+$buildArgs = @()
+if ($LocalSource) {
+  $sourceRoot = [IO.Path]::GetDirectoryName($PSScriptRoot)
+  if (($sourceRoot + '\').StartsWith(($dst + '\'), [StringComparison]::OrdinalIgnoreCase)) {
+    Die 'Локальный проект находится внутри папки установки. Запустите сборку из отдельной рабочей копии.'
+  }
+  Say "Локальная сборка из $sourceRoot"
+  Copy-LocalBuildInputs -SourceRoot $sourceRoot -StageRoot $tmpDir
+  $srcDir = $tmpDir
+  $buildArgs = @('-UseExistingIndex')
+} else {
+  Say "Скачиваю релиз $releaseTag…"
+  $tmpZip = Join-Path $env:TEMP ('anticensor-addons-' + [Guid]::NewGuid().ToString('N') + '.zip')
+  Invoke-WebRequest $zip -OutFile $tmpZip -UseBasicParsing
+  Expand-Archive -LiteralPath $tmpZip -DestinationPath $tmpDir
+  $srcDir = (Get-ChildItem -LiteralPath $tmpDir -Directory | Select-Object -First 1).FullName
+  if (-not $srcDir) { Die 'Не удалось распаковать архив.' }
+  if (-not (Test-Path -LiteralPath (Join-Path $srcDir 'tools\refresh.ps1')) -or
+      -not (Test-Path -LiteralPath (Join-Path $srcDir 'tools\rebuild.ps1'))) {
+    Die 'Архив релиза неполный. Отсутствуют файлы сборки.'
+  }
 }
 Say 'Собираю и проверяю расширение во временной папке…'
-& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $srcDir 'tools\refresh.ps1') -NoInstall -NoApply
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $srcDir 'tools\refresh.ps1') -NoInstall -NoApply @buildArgs
 if ($LASTEXITCODE -ne 0) { Die 'Сборка/проверка расширения не удалась; установленная версия не изменена.' }
 
 # --- Spotify ---

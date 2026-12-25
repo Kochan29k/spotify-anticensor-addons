@@ -1,4 +1,4 @@
-# Сборка объединённого индекса замен из публичных баз в data/merged.json.
+﻿# Сборка объединённого индекса замен из публичных баз в data/merged.json.
 # Запуск: powershell -NoProfile -ExecutionPolicy Bypass -File tools/rebuild.ps1
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -39,17 +39,50 @@ function Markers([string]$value) {
   AddMarker $out $s 'extended' '\bextended\b'
   AddMarker $out $s 'demo' '\bdemo\b'
   AddMarker $out $s 'edit' '\bedit\b'
+  AddMarker $out $s 'remix' '\bремикс\b'
+  AddMarker $out $s 'live' '\b(лаив|концертная)\b'
+  AddMarker $out $s 'acoustic' '\b(акустика|акустическая)\b'
+  AddMarker $out $s 'instrumental' '\b(инструментал|минус)\b'
+  AddMarker $out $s 'karaoke' '\bкараоке\b'
+  AddMarker $out $s 'cover' '\bкавер\b'
+  AddMarker $out $s 'remaster' '\bремаст[а-я]*\b'
+  AddMarker $out $s 'demo' '\bдемо\b'
+  AddMarker $out $s 'clean' '\b(clean|censored|цензурная)\b'
+  AddMarker $out $s 'explicit' '\b(explicit|uncensored|без цензуры)\b'
   return @($out)
 }
 
 $meta = @{}
+$manifestMeta = @{}
 $urls = @{}
+$indirectUrls = @{}
+$durations = @{}
 
-function AddMeta([string]$id, [string]$title, [string[]]$artists) {
+function ReadDuration($value) {
+  if (($value -is [int] -or $value -is [long]) -and $value -gt 0 -and $value -le 86400000) {
+    return [int]$value
+  }
+}
+
+function DecodeMarkdown([string]$text) {
+  [Net.WebUtility]::HtmlDecode(($text -replace '\\([\[\]*_()|])', '$1'))
+}
+
+function AddMeta([string]$id, [string]$title, [string[]]$artists, $target = $meta) {
+  if ($target.ContainsKey($id)) { return }
   $t = Norm $title
   $a = @($artists | ForEach-Object { Norm $_ } | Where-Object { $_ -ne '' })
   if (-not $t -or $a.Count -eq 0) { return }
-  if (-not $meta.ContainsKey($id)) { $meta[$id] = @{ t = $t; a = $a; v = @(Markers $title) } }
+  $target[$id] = @{ t = $t; a = $a; v = @(Markers $title) }
+}
+
+function ReadTrack([string]$id, $track) {
+  if ($id -notmatch '^\d+$' -or $track.title -isnot [string] -or $track.artists -isnot [array]) { return }
+  $names = foreach ($artist in $track.artists) {
+    if ($artist -is [string]) { $artist }
+    elseif ($artist.name -is [string]) { $artist.name }
+  }
+  AddMeta $id $track.title $names $manifestMeta
 }
 
 # метаданные: название и исполнители из README баз
@@ -62,55 +95,94 @@ foreach ($m in [regex]::Matches($h, '<tr>\s*<td>.*?</td>\s*<td>\s*<a href="https
 $h2 = (Invoke-WebRequest 'https://raw.githubusercontent.com/fcensor-data/FkCensorData/refs/heads/main/README.md' -UseBasicParsing).Content
 foreach ($line in ($h2 -split "`n")) {
   if ($line -notmatch 'https://music\.yandex\.ru/track/') { continue }
-  $tm = [regex]::Match($line, '\[([^\]]*)\]\(https://music\.yandex\.ru/track/(\d+)\)')
+  $tm = [regex]::Match($line, '\[((?:\\.|[^\]\\])+)\]\(https://music\.yandex\.ru/track/(\d+)\)')
   if (-not $tm.Success) { continue }
   $rest = $line.Substring($tm.Index + $tm.Length)
-  $arts = [regex]::Matches($rest, '\[([^\]]*)\]\(https://music\.yandex\.ru/artist/\d+\)') | ForEach-Object { $_.Groups[1].Value }
-  AddMeta $tm.Groups[2].Value $tm.Groups[1].Value $arts
+  $arts = [regex]::Matches($rest, '\[((?:\\.|[^\]\\])+)\]\(https://music\.yandex\.ru/artist/\d+\)') | ForEach-Object { DecodeMarkdown $_.Groups[1].Value }
+  AddMeta $tm.Groups[2].Value (DecodeMarkdown $tm.Groups[1].Value) $arts
 }
 "metadata ids: $($meta.Count)"
 
 # прямые ссылки на файлы из манифестов
 function LoadUrls([string]$manifestUrl) {
   $j = (Invoke-WebRequest $manifestUrl -UseBasicParsing).Content | ConvertFrom-Json
+  $fallback = @{}
+  $hasStorage = $false
+  foreach ($src in $j.sources) {
+    if ($src.tracks) {
+      foreach ($p in $src.tracks.PSObject.Properties) {
+        ReadTrack $p.Name $p.Value
+        $ms = ReadDuration $p.Value.durationMs
+        if ($ms) { $fallback[$p.Name] = $ms }
+      }
+    }
+  }
   foreach ($src in $j.sources) {
     foreach ($store in $src.tracksStorages) {
       if (-not $store.urlTemplate) { continue }
       $tpl = $store.urlTemplate
       if ($tpl -notmatch '^https://') { $tpl = "https://$tpl" }
       $templateUri = [Uri]$null
-      if (-not [Uri]::TryCreate($tpl.Replace('%%', '123456'), [UriKind]::Absolute, [ref]$templateUri) -or
+      if ([regex]::Matches($tpl,'%%').Count -ne 1 -or
+          -not [Uri]::TryCreate($tpl.Replace('%%', '123456'), [UriKind]::Absolute, [ref]$templateUri) -or
           $templateUri.Scheme -ne 'https' -or $templateUri.Host -ne 'raw.githubusercontent.com' -or
           -not $templateUri.IsDefaultPort -or $templateUri.UserInfo) {
         throw "Refusing unapproved track URL template: $($store.urlTemplate)"
       }
       foreach ($tid in $store.trackIds) {
         $id = if ($tid -is [string] -or $tid -is [ValueType]) { "$tid" } else { "$($tid.id)" }
-        if ($id -match '^\d+$' -and -not $urls.ContainsKey($id)) { $urls[$id] = $tpl.Replace('%%', $id) }
+        if ($id -notmatch '^\d+$') { continue }
+        $hasStorage = $true
+        if ($tid.title) { ReadTrack $id $tid }
+        if (-not $urls.ContainsKey($id)) {
+          $urls[$id] = $tpl.Replace('%%', $id)
+          $ms = ReadDuration $tid.durationMs
+          if (-not $ms) { $ms = $fallback[$id] }
+          if ($ms) { $durations[$id] = $ms }
+        }
       }
       if ($store.tracks) {
         foreach ($p in $store.tracks.PSObject.Properties) {
-          if ($p.Name -match '^\d+$' -and -not $urls.ContainsKey($p.Name)) { $urls[$p.Name] = $tpl.Replace('%%', $p.Name) }
+          if ($p.Name -notmatch '^\d+$') { continue }
+          $hasStorage = $true
+          ReadTrack $p.Name $p.Value
+          # Numeric mappings are aliases. Prefer a direct trackIds entry in either manifest.
+          if ("$($p.Value)" -match '^\d+$') {
+            if (-not $indirectUrls.ContainsKey($p.Name)) { $indirectUrls[$p.Name] = $tpl.Replace('%%', "$($p.Value)") }
+            continue
+          }
+          if ($urls.ContainsKey($p.Name)) { continue }
+          $urls[$p.Name] = $tpl.Replace('%%', $p.Name)
+          $ms = ReadDuration $p.Value.durationMs
+          if (-not $ms) { $ms = $fallback[$p.Name] }
+          if ($ms -and -not $durations.ContainsKey($p.Name)) { $durations[$p.Name] = $ms }
         }
       }
     }
   }
+  if (-not $hasStorage) { throw "Empty source URL list: $manifestUrl" }
 }
 
 LoadUrls 'https://raw.githubusercontent.com/Hazzz895/FckCensorData/refs/heads/main/list_v2.json'
 LoadUrls 'https://raw.githubusercontent.com/fcensor-data/FkCensorData/refs/heads/main/list_v2.json'
+foreach ($id in $indirectUrls.Keys) {
+  if (-not $urls.ContainsKey($id)) { $urls[$id] = $indirectUrls[$id] }
+}
 "url ids: $($urls.Count)"
+foreach ($id in $manifestMeta.Keys) { $meta[$id] = $manifestMeta[$id] }
 
 # совпали метаданные и ссылка
 $out = New-Object System.Collections.Generic.List[object]
-foreach ($id in $meta.Keys) {
+foreach ($id in ($meta.Keys | Sort-Object)) {
   if (-not $urls.ContainsKey($id)) { continue }
   $url = [Uri]$null
   if (-not [Uri]::TryCreate([string]$urls[$id], [UriKind]::Absolute, [ref]$url) -or
       $url.Scheme -ne 'https' -or $url.Host -ne 'raw.githubusercontent.com') {
     throw "Refusing unapproved replacement URL for track $id"
   }
-  $out.Add([pscustomobject]@{ id = [string]$id; t = $meta[$id].t; a = @($meta[$id].a); v = @($meta[$id].v); url = $url.AbsoluteUri })
+  $row = [ordered]@{ id = [string]$id; t = $meta[$id].t; a = @($meta[$id].a); v = @($meta[$id].v); url = $url.AbsoluteUri }
+  if ($durations.ContainsKey($id)) { $row.duration_ms = $durations[$id] }
+  $out.Add([pscustomobject]$row)
 }
 "matched: $($out.Count)"
 

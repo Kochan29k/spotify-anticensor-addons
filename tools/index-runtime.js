@@ -48,6 +48,19 @@ function VM(value) {
   add("extended", /\bextended\b/);
   add("demo", /\bdemo\b/);
   add("edit", /\bedit\b/);
+  const words = " " + s.replace(/[^\p{L}\p{N}]+/gu, " ") + " ";
+  for (const [marker, word] of [
+    ["remix", / ремикс /],
+    ["live", / (лаив|концертная) /],
+    ["acoustic", / (акустика|акустическая) /],
+    ["instrumental", / (инструментал|минус) /],
+    ["karaoke", / караоке /],
+    ["cover", / кавер /],
+    ["remaster", / ремаст[а-я]* /],
+    ["demo", / демо /],
+    ["clean", / (clean|censored|цензурная) /],
+    ["explicit", / (explicit|uncensored|без цензуры) /],
+  ]) if (word.test(words) && !out.includes(marker)) out.push(marker);
   return out;
 }
 function VC(left, right) {
@@ -56,6 +69,12 @@ function VC(left, right) {
   if (!a.length && !b.length) return true;
   if (!a.length || !b.length || a.length !== b.length) return false;
   return a.every(function (item) { return b.indexOf(item) >= 0; });
+}
+function ACDuration(item) {
+  if (!item) return null;
+  const duration = item.duration || {};
+  return [item.duration_ms, item.durationMs, duration.milliseconds, duration.totalMilliseconds]
+    .find(ms => Number.isSafeInteger(ms) && ms > 0 && ms <= 86400000) || null;
 }
 var MTT = new Map();
 function indexTracks() {
@@ -74,7 +93,7 @@ function indexTracks() {
 }
 indexTracks();
 function LA(item, spotifyId) {
-  if (!item || !item.name) return null;
+  if (!item) return null;
   if (spotifyMatchRows.get(String(spotifyId || ""))?.status === "Не совпадает") return null;
   if (typeof window.__AC_LOCAL_DECISION_LOOKUP === "function") {
     const localResult = window.__AC_LOCAL_DECISION_LOOKUP(item, String(spotifyId || ""));
@@ -82,7 +101,8 @@ function LA(item, spotifyId) {
   }
   const mappedId = spotifyMatches.get(spotifyId);
   const mappedTrack = mappedId && tracksById.get(mappedId);
-  if (mappedTrack && mappedTrack.u) return mappedTrack.u;
+  if (mappedTrack && mappedTrack.u) return window.__AC_REJECTED_PAIR?.(spotifyId,mappedTrack.u) ? null : mappedTrack.u;
+  if (!item.name) return null;
   const artists = (item.artists || []).map(artist => NR(artist && artist.name)).filter(Boolean);
   if (!artists.length) return null;
   const title = NR(item.name);
@@ -128,16 +148,24 @@ function LA(item, spotifyId) {
       if (candidates.length) candidates = preferPrimary(candidates);
     }
   }
+  // Keep explicit decisions above authoritative. Unknown times cannot settle a tie.
+  const ms = ACDuration(item);
+  if (ms && candidates.length) {
+    const multiple = new Set(candidates.map(track => track.u)).size > 1;
+    const plausible = candidates.filter(track => !ACDuration(track) || Math.abs(track.duration_ms-ms) <= 3000);
+    if (multiple && plausible.some(track => !ACDuration(track) || Math.abs(track.duration_ms-ms) > 1500)) return null;
+    candidates = plausible;
+  }
   const urls = [...new Set(candidates.map(track => track.u).filter(Boolean))];
-  return urls.length === 1 ? urls[0] : null;
+  return urls.length === 1 && !window.__AC_REJECTED_PAIR?.(spotifyId,urls[0]) ? urls[0] : null;
 }
 function FI(){return LA(Spicetify.Player.data&&Spicetify.Player.data.item, v())}
 function FN(it){return LA(it, it && (it.uri || '').split(':').pop())}
-window.__AC_LOOKUP = function (id, title, artists) {
+window.__AC_LOOKUP = function (id, title, artists, duration_ms) {
   if (spotifyMatchRows.get(String(id || ""))?.status === "Не совпадает") return null;
-  return LA({name: title, artists: artists.map(name => ({name}))}, id);
+  return LA({name: title, artists: artists.map(name => ({name})), duration_ms}, id);
 };
-window.__AC_LOOKUP_DIAG = function (id, title, artists) {
+window.__AC_LOOKUP_DIAG = function (id, title, artists, duration_ms) {
   const spotifyId = String(id || "");
   const itemArtists = (artists || []).map((name) => NR(name && name.name ? name.name : name)).filter(Boolean);
   const noReplaceRule = spotifyMatchRows.get(spotifyId);
@@ -160,13 +188,15 @@ window.__AC_LOOKUP_DIAG = function (id, title, artists) {
     Array.isArray(track.a) && track.a.some((artist) => itemArtists.includes(NR(artist)))
   );
   const urls = [...new Set(artistHits.map((track) => track.u).filter(Boolean))];
-  const url = LA({name: title, artists: itemArtists.map((name) => ({name}))}, spotifyId);
-  const selectedTrack = mappedTrack && mappedTrack.u
-    ? mappedTrack
-    : urls.length === 1 ? artistHits.find((track) => track.u === urls[0]) : null;
+  const ms = ACDuration({duration_ms});
+  const url = LA({name: title, artists: itemArtists.map((name) => ({name})), duration_ms:ms}, spotifyId);
+  const selectedTrack = url && (mappedTrack?.u===url ? mappedTrack : MI.find(track=>track.u===url));
   let reason = "no-match";
-  if (mappedTrack && mappedTrack.u) reason = "manual-match";
-  else if (urls.length === 1) reason = "unique-title-and-artist-match";
+  if (url && mappedTrack?.u===url) reason = "manual-match";
+  else if (url) reason = urls.includes(url) ? "unique-title-and-artist-match" : "alternate-match";
+  else if (ms && artistHits.length && artistHits.every(track=>ACDuration(track) && Math.abs(ms-track.duration_ms)>3000))
+    reason = "duration-mismatch";
+  else if (urls.length === 1) reason = "version-or-rule-mismatch";
   else if (urls.length > 1) reason = "ambiguous-multiple-replacements";
   else if (!titleHits.length) reason = "title-not-in-index";
   else if (!itemArtists.length) reason = "artist-metadata-missing";
@@ -175,6 +205,7 @@ window.__AC_LOOKUP_DIAG = function (id, title, artists) {
     spotifyTrackId: spotifyId || null,
     title: String(title || ""),
     normalizedTitle: titleKey,
+    durationMs: ms,
     artists: itemArtists,
     mappedYandexId: mappedId,
     mappedTrackFound: !!(mappedTrack && mappedTrack.u),
@@ -185,6 +216,8 @@ window.__AC_LOOKUP_DIAG = function (id, title, artists) {
       yandexTrackId: String(track.id),
       title: track.t,
       artists: track.a,
+      durationMs: ACDuration(track),
+      deltaMs: ms && ACDuration(track) ? Math.abs(ms-track.duration_ms) : null,
       replacementUrl: track.u
     })),
     selectedReplacement: selectedTrack ? {
@@ -192,7 +225,8 @@ window.__AC_LOOKUP_DIAG = function (id, title, artists) {
       title: selectedTrack.t,
       artists: selectedTrack.a,
       replacementUrl: selectedTrack.u,
-      selection: mappedTrack && mappedTrack.u ? "manual-spotify-match" : "unique-title-and-artist"
+      durationMs: ACDuration(selectedTrack),
+      selection: mappedTrack?.u===url ? "manual-spotify-match" : reason
     } : null,
     replacementUrl: url || null,
     resolved: !!url,

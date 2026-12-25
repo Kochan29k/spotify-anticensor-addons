@@ -2,7 +2,7 @@
   {
     "name": "AntiCensor — замена цензуры",
     "description": "AntiCensor для Spotify Desktop (Windows/macOS) и отдельный iOS-проект EeveeAntiCensor от Roylax1337; Android и браузерная версия в планах.",
-    "preview": "docs/preview-work.png",
+    "preview": "docs/anticensor-panel-1.3.3.png",
     "main": "extensions/AntiCensor.js",
     "readme": "docs/readme-anticensor.md",
     "authors": [

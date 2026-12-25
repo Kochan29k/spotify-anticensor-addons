@@ -1,14 +1,20 @@
 # AntiCensor Add-ons для Spotify
 
+[Инструкция](docs/guide.md) · [Дорожная карта](ROADMAP.md) · [Разработка](docs/maintainer.md) · [Выпуск](docs/release-plan.md)
+
+После ввода четырёхзначного PIN Track Review открывает очередь из каталога и сохранённых отчётов Scanner. Можно продолжать с последней карточки без выбора файлов.
+
+Владельцу локальной базы 1.3.3 — [запуск Track Review и режим разработчика в Spotify](docs/author-mode.md).
+
 AntiCensor — набор проектов для Spotify: расширение Spicetify для Windows и macOS, плюс отдельная нативная iOS-реализация EeveeAntiCensor. Общая цель — замена треков по базам сообществ; расширение для Android и браузера рассматривается как следующий этап.
 
 Windows и macOS, Spicetify, Spotify Desktop.
 
 Цвет подсветки интерфейса настраивается. Она применяется только во время воспроизведения замены и не обязана быть красной. История изменений — [CHANGELOG.md](CHANGELOG.md).
 
-[![Spicetify](https://img.shields.io/badge/Spicetify-extension-1ed760)](https://spicetify.app) [![Windows](https://img.shields.io/badge/platform-Windows-0078d4)](#установка) [![macOS](https://img.shields.io/badge/platform-macOS-555555)](#установка-на-macos) [![iOS](https://img.shields.io/badge/platform-iOS-EeveeAntiCensor-111111)](https://github.com/Roylax1337/EeveeAntiCensor) [![Telegram](https://img.shields.io/badge/Telegram-@Kochan29k-26A5E4?logo=telegram&logoColor=white)](https://t.me/Kochan29k) [![Поддержать проект](https://img.shields.io/badge/Donate-Поддержать-ff5b5b)](https://web.tribute.tg/d/WxQ)
+[![Spicetify](https://img.shields.io/badge/Spicetify-extension-1ed760)](https://spicetify.app) [![Windows](https://img.shields.io/badge/platform-Windows-0078d4)](#установка) [![macOS](https://img.shields.io/badge/platform-macOS-555555)](#установка-на-macos) [![iOS](https://img.shields.io/badge/platform-iOS-EeveeAntiCensor-111111)](https://github.com/Roylax1337/EeveeAntiCensor) [![Telegram](https://img.shields.io/badge/Telegram-@Kochan29k-26A5E4?logo=telegram&logoColor=white)](https://t.me/Kochan29k) [![Поддержать проект](https://img.shields.io/badge/Donate-Поддержать-ff5b5b)](https://web.tribute.tg/d/WxQ) [![Boosty](https://img.shields.io/badge/Boosty-Поддержать-ff5b5b)](https://boosty.to/kochan29k/donate)
 
-![AntiCensor Add-ons](docs/hero.jpg)
+![Панель Spotify с кнопками Ex, настроек, RMS и EXPLT](docs/anticensor-player-1.3.3.png)
 
 ## Что внутри
 
@@ -16,7 +22,9 @@ Windows и macOS, Spicetify, Spotify Desktop.
 |---|---|
 | `extensions/AntiCensor.js` | AntiCensor со встроенным объединённым индексом и поиском по названию и исполнителю |
 | `extensions/AntiCensorBadges.js` | Исходный код отметок, включаемый в расширение при сборке |
-| `tools/index-runtime.js` | Поиск и обновление индекса в клиенте |
+| `tools/playback.js` | Воспроизведение, синхронизация, обработка ошибок и подключение дополнительной базы |
+| `tools/index-runtime.js` | Поиск в индексе и диагностика совпадений |
+| `tools/index-updater.js` | Проверка источников и обновление каталога |
 | `data/spotify-matches.json` | Проверенные по метаданным соответствия Spotify ID и ID треков из базы источников |
 | `tools/rebuild.ps1` | Сборка индекса из баз-источников в `data/merged.json` и `data/index.json` |
 | `tools/refresh.ps1` | Пересборка индекса, патч AntiCensor, установка в Spicetify |
@@ -32,6 +40,9 @@ Windows и macOS, Spicetify, Spotify Desktop.
 - Блок-лист «удалить замену» имеет приоритет над любыми совпадениями. Свои ссылки — через `anticensor_overrides`.
 - Настраиваемая цветовая подсветка и обводка Explicit только у треков, для которых доступна замена. Если Explicit нет, можно показать отдельную метку «E».
 - Слайдер управляет громкостью оригинала или замены. Во время замены оригинальный поток заглушён; кнопка EXPLT переключает версию.
+- В 1.3.3 при загрузке замены продолжает играть оригинал. EXPLT плавно мигает. Нажатие в этот момент отменяет переход. Когда замена готова, она подхватывает текущую позицию Spotify. Следующие нажатия переключают версии.
+- В разделе «Воспроизведение» можно выключить «Играть оригинал, пока загружается замена». Тогда расширение ждёт до 12 секунд, затем возвращает звук оригинала и продолжает попытки. Положение трека задаёт Spotify.
+- Когда клиент передаёт очередь, расширение заранее загружает известные замены для двух следующих позиций. В памяти остаются и две предыдущие позиции для возврата. Предзагрузка расходует трафик.
 - Громкость замены откалибрована по измерениям относительно Spotify; рядом со слайдером показывается текущий процент громкости.
 - Кнопка RMS открывает общую и индивидуальную поправку для заменённых треков от `−12` до `+12 dB`, включая дробные значения.
 - Настройки позволяют выбрать цвет и прозрачность, а также включать подсветку отдельных элементов интерфейса.
@@ -42,39 +53,16 @@ Windows и macOS, Spicetify, Spotify Desktop.
 
 ## Скриншоты
 
-**Настройки AntiCensor**
+Потяните за край окна настроек, чтобы изменить его размер. За точки в заголовке окно можно передвинуть. На широком экране разделы располагаются в три колонки.
 
-![Настройки AntiCensor: внешний вид и цвет](docs/settings-overview.jpg)
+![Воспроизведение, база треков, Scanner и диагностика в AntiCensor 1.3.3](docs/anticensor-panel-1.3.3.png)
 
-![Настройки AntiCensor: диагностика, базы и ручная проверка](docs/settings-diagnostics.jpg)
+<details>
+<summary>Цвет подсветки, прозрачность и выбор кнопок в узком окне</summary>
 
-**Очередь ручной проверки**
+![Раздел «Внешний вид» в одной колонке](docs/anticensor-appearance-1.3.3.png)
 
-![Список треков для ручной проверки с экспортом списка](docs/review-queue.jpg)
-
-![Подробности записи и копирование ID](docs/review-queue-details.jpg)
-
-![Уведомление с просьбой связаться с разработчиком](docs/manual-review-notice.jpg)
-
-**Очередь и отметки замен**
-
-![Очередь и отметки замен](docs/preview-queue.jpg)
-
-![обводка на иконке Explicit](docs/preview-badge.png)
-
-**Громкость и переключение EXPLT**
-
-![Громкость и переключение EXPLT](docs/preview-volume.png)
-
-**Недавно прослушано**
-
-![Отметки замен в истории прослушивания](docs/preview-history.png)
-
-**Нецензурированная и цензурированная версии**
-
-![Нецензурированная версия](docs/preview-explicit.png)
-
-![Цензурированная версия](docs/preview-clean.png)
+</details>
 
 ## Установка
 
@@ -105,6 +93,19 @@ AntiCensor работает в Spotify Desktop на macOS через Spicetify. 
 - **iOS — доступно:** отдельный нативный проект [EeveeAntiCensor](https://github.com/Roylax1337/EeveeAntiCensor), автор и разработчик — [Roylax1337](https://github.com/Roylax1337). Он использует каталог AntiCensor Add-ons; устанавливается и поддерживается отдельно.
 - **Android — план:** исследовать вариант интеграции с Orpheon и другими совместимыми плеерами. Нужно проверить API расширений, доступность метаданных и законного источника аудио; совместимость пока не реализована.
 - **Браузерное расширение — план:** изучить, можно ли надёжно интегрироваться с веб-плеером Spotify через поддерживаемые API браузеров и без хрупких обходов. Отдельная версия пока не реализована.
+
+## Проверка локальной сборки
+
+Для проверки готового расширения запустите из корня проекта `node --test tests/release.test.cjs` (Node.js 20 или новее). Тесты работают без Spotify и интернета. Страница `tests/media-error.html` проверяет обработку повреждённого аудио в браузере с имитацией Spicetify. При успешном возврате к оригиналу появится надпись PASS.
+
+Для пересборки с текущими JSON без установки используйте следующую команду. Она перезапишет `extensions/AntiCensor.js` и загрузит закреплённую версию исходника с проверкой SHA-256.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\refresh.ps1 -NoInstall -UseExistingIndex
+node --test tests/release.test.cjs
+```
+
+До публикации нового тега для установки из рабочей копии Windows используйте [локальный режим](INSTALL.md#установка-из-локального-проекта).
 
 ## Обновление базы
 
@@ -150,7 +151,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\refresh.ps1
 ## Если форкаете
 
 - Замените `Kochan29k/spotify-anticensor-addons` в `install.bat`, `tools/install.ps1` и в `git clone` из [INSTALL.md](INSTALL.md).
-- Автообновление клиентского индекса использует адреса источников в `tools/index-runtime.js`.
+- Автообновление клиентского индекса использует адреса источников в `tools/index-updater.js`.
 - Новые базы — в `tools/rebuild.ps1` (функция `LoadUrls` и блок разбора README) и в «Источники».
 - Своё имя в `LICENSE` и разделе «Авторство».
 - Карточки Marketplace — в отдельном служебном репозитории: поиск GitHub не показывает форки, поэтому в Marketplace попадает только он, а ссылки на файлы ведут сюда.
